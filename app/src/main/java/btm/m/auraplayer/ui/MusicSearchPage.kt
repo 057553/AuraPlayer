@@ -50,8 +50,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
+import btm.m.auraplayer.data.InstalledWorkshopPlugin
 import btm.m.auraplayer.data.SearchCategory
 import btm.m.auraplayer.data.SearchContentScope
+import btm.m.auraplayer.data.WorkshopCategory
+import btm.m.auraplayer.data.WorkshopClient
+import btm.m.auraplayer.data.WorkshopTrackResult
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import btm.m.auraplayer.ui.player.LocalSongActions
 import btm.m.auraplayer.ui.player.SongActionRequest
 import com.kyant.shapes.Capsule
@@ -105,8 +114,71 @@ internal fun MusicSearchPage(
     val cloud = model.searchCloud
     val category = model.searchCategory
     val scope = if (cloud) SearchContentScope.CLOUD else SearchContentScope.LOCAL
-    val showScopeTabs = model.cloudEnabled && config.effectiveSources(settings.cloudDisabled).size > 1
-    val categories = if (config.showCategoryTabs) config.categories(scope, settings.cloudSearchSource) else emptyList()
+    val workshopState by model.app.workshop.state.collectAsState()
+    val enabledWorkshopSources = remember(workshopState.installed) {
+        workshopState.installed.filter {
+            it.enabled && it.manifest.category == WorkshopCategory.SOURCE && it.manifest.sourcePayload != null
+        }
+    }
+    var workshopTabActive by rememberSaveable { mutableStateOf(false) }
+    if (workshopTabActive && enabledWorkshopSources.isEmpty()) workshopTabActive = false
+    var selectedWorkshopSourceId by rememberSaveable { mutableStateOf("") }
+    val activeWorkshopSource: InstalledWorkshopPlugin? = remember(enabledWorkshopSources, selectedWorkshopSourceId) {
+        enabledWorkshopSources.firstOrNull { it.manifest.id == selectedWorkshopSourceId } ?: enabledWorkshopSources.firstOrNull()
+    }
+    val searchPlugin = activeWorkshopSource.takeIf { workshopTabActive }
+    val credentialRevision = workshopState.sourceConfigRevisions[searchPlugin?.manifest?.id] ?: 0L
+    val workshopSearchKey = remember(searchPlugin?.manifest, query, credentialRevision) { Any() }
+    var workshopSearching by remember(workshopSearchKey) { mutableStateOf(query.isNotBlank() && searchPlugin != null) }
+    var workshopError by remember(workshopSearchKey) { mutableStateOf<String?>(null) }
+    var workshopTracks by remember(workshopSearchKey) { mutableStateOf<List<WorkshopTrackResult>>(emptyList()) }
+    var workshopNextOffset by remember(workshopSearchKey) { mutableStateOf<Int?>(null) }
+    var workshopRequestedOffset by remember(workshopSearchKey) { mutableIntStateOf(0) }
+    var workshopRequestNonce by remember(workshopSearchKey) { mutableIntStateOf(0) }
+    val missingConfiguration = tr("workshop_source_not_configured", "尚未配置服务器地址，请前往「设置 → Aura 工坊」填写连接配置")
+    val searchFailed = tr("cloud_search_failed", "云端搜索失败，请重试")
+
+    LaunchedEffect(workshopSearchKey, workshopRequestNonce, isActive) {
+        val plugin = searchPlugin ?: return@LaunchedEffect
+        val source = plugin.manifest.sourcePayload ?: return@LaunchedEffect
+        if (!isActive || query.isBlank()) return@LaunchedEffect
+        val offset = workshopRequestedOffset
+        workshopSearching = true
+        workshopError = null
+        try {
+            if (workshopRequestNonce == 0) delay(config.debounceMs.toLong())
+            val creds = model.app.workshop.getSourceCredentials(plugin.manifest.id)
+            val page = WorkshopClient.searchSourcePage(source, creds, query, offset)
+            val previous = if (offset == 0) emptyList() else workshopTracks
+            workshopTracks = (previous + page.tracks).distinctBy { it.id }
+            workshopNextOffset = page.nextOffset.takeIf { offset == 0 || workshopTracks.size > previous.size }
+        } catch (err: CancellationException) {
+            throw err
+        } catch (err: Exception) {
+            workshopError = when (err.message) {
+                "SOURCE_URL_REQUIRED", "SOURCE_CONFIG_REQUIRED" -> missingConfiguration
+                else -> searchFailed
+            }
+        } finally {
+            workshopSearching = false
+        }
+    }
+
+    val builtInCloudVisible = model.cloudEnabled && config.effectiveSources(settings.cloudDisabled).size > 1
+    val scopeTabs = remember(builtInCloudVisible, enabledWorkshopSources.isNotEmpty(), I18n.language) {
+        buildList {
+            add("local" to tr("local", "本地"))
+            if (builtInCloudVisible) add("cloud" to tr("cloud", "云端"))
+            if (enabledWorkshopSources.isNotEmpty()) add("workshop" to tr("workshop_search_tab", "工坊音源"))
+        }
+    }
+    val showScopeTabs = scopeTabs.size > 1
+    val selectedScopeIndex = when {
+        workshopTabActive && enabledWorkshopSources.isNotEmpty() -> scopeTabs.indexOfFirst { it.first == "workshop" }.coerceAtLeast(0)
+        cloud && builtInCloudVisible -> scopeTabs.indexOfFirst { it.first == "cloud" }.coerceAtLeast(0)
+        else -> 0
+    }
+    val categories = if (!workshopTabActive && config.showCategoryTabs) config.categories(scope, settings.cloudSearchSource) else emptyList()
     val history = if (config.historyEnabled) model.searchHistory else emptyList()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -131,12 +203,24 @@ internal fun MusicSearchPage(
             ) {
                 if (showScopeTabs) {
                     AuraSegmentedControl(
-                        tabs = listOf(tr("local", "本地"), tr("cloud", "云端")),
-                        selected = if (cloud) 1 else 0,
+                        tabs = scopeTabs.map { it.second },
+                        selected = selectedScopeIndex,
                         height = 40.dp,
                     ) { index ->
-                        val targetCloud = index == 1
-                        if (isActive && targetCloud != cloud) model.changeSearchScope(targetCloud)
+                        if (!isActive) return@AuraSegmentedControl
+                        when (scopeTabs.getOrNull(index)?.first) {
+                            "local" -> {
+                                workshopTabActive = false
+                                if (cloud) model.changeSearchScope(false)
+                            }
+                            "cloud" -> {
+                                workshopTabActive = false
+                                if (!cloud) model.changeSearchScope(true)
+                            }
+                            "workshop" -> {
+                                workshopTabActive = true
+                            }
+                        }
                     }
                 }
                 AuraMochiTheme {
@@ -154,7 +238,25 @@ internal fun MusicSearchPage(
                         },
                     )
                 }
-                SearchCategoryChips(categories, category, isActive, model::changeSearchCategory)
+                if (workshopTabActive && enabledWorkshopSources.isNotEmpty()) {
+                    AuraMochiTheme {
+                        MochiChipGroup(
+                            modifier = Modifier.fillMaxWidth().selectableGroup(),
+                            contentPadding = PaddingValues(0.dp),
+                            bleed = LocalAuraLayout.current.pageMargin,
+                        ) {
+                            enabledWorkshopSources.forEach { plugin ->
+                                MochiChip(
+                                    label = plugin.manifest.localizedName(I18n.language),
+                                    selected = activeWorkshopSource?.manifest?.id == plugin.manifest.id,
+                                    onClick = { selectedWorkshopSourceId = plugin.manifest.id },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    SearchCategoryChips(categories, category, isActive, model::changeSearchCategory)
+                }
             }
         },
         overlay = {
@@ -178,28 +280,52 @@ internal fun MusicSearchPage(
         val backdrop = LocalToolbarBackdrop.current
         val showSongActions = LocalSongActions.current
         val hits = model.searchHits
-        val results = remember(hits, settings, backdrop, showSongActions, dismiss) {
-            hits.map { hit ->
-                val songForMenu = hit.song?.takeIf {
-                    config.showResultMore && hit.kind != SearchCategory.ALBUM && hit.kind != SearchCategory.ARTIST
+        val results = if (workshopTabActive) {
+            val activeId = activeWorkshopSource?.manifest?.id.orEmpty()
+            remember(workshopTracks, activeId, settings, backdrop, showSongActions, dismiss) {
+                val songs = workshopTracks.map { it.toSong(activeId) }
+                workshopTracks.mapIndexed { idx, track ->
+                    val song = songs[idx]
+                    HomeSearchResult(
+                        key = "workshop:$activeId:${track.id}",
+                        title = track.title,
+                        description = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                        category = SearchCategory.SONG,
+                        artwork = track.artworkUrl,
+                        showVipBadge = false,
+                        onMore = if (config.showResultMore) ({ showSongActions(SongActionRequest(song, backdrop)) }) else null,
+                        onClick = {
+                            model.recordSearchHistory(query)
+                            model.play(songs, start = idx)
+                            if (config.closeOnPlay) dismiss()
+                        },
+                    )
                 }
-                HomeSearchResult(
-                    key = hit.key,
-                    title = hit.title,
-                    description = hit.subtitle,
-                    category = hit.kind,
-                    artwork = hit.artwork,
-                    showVipBadge = hit.song?.shouldShowVipBadge(settings) == true,
-                    onMore = songForMenu?.let { song -> { showSongActions(SongActionRequest(song, backdrop)) } },
-                    onClick = {
-                        model.openSearchHit(hit)
-                        if (config.closeOnPlay && hit.kind in PlayableSearchCategories) dismiss()
-                    },
-                )
+            }
+        } else {
+            remember(hits, settings, backdrop, showSongActions, dismiss) {
+                hits.map { hit ->
+                    val songForMenu = hit.song?.takeIf {
+                        config.showResultMore && hit.kind != SearchCategory.ALBUM && hit.kind != SearchCategory.ARTIST
+                    }
+                    HomeSearchResult(
+                        key = hit.key,
+                        title = hit.title,
+                        description = hit.subtitle,
+                        category = hit.kind,
+                        artwork = hit.artwork,
+                        showVipBadge = hit.song?.shouldShowVipBadge(settings) == true,
+                        onMore = songForMenu?.let { song -> { showSongActions(SongActionRequest(song, backdrop)) } },
+                        onClick = {
+                            model.openSearchHit(hit)
+                            if (config.closeOnPlay && hit.kind in PlayableSearchCategories) dismiss()
+                        },
+                    )
+                }
             }
         }
 
-        key(query, cloud, category) {
+        key(query, cloud, category, workshopTabActive, activeWorkshopSource?.manifest?.id) {
             SearchContent(
                 modifier = pageContentModifier().consumeWindowInsets(scaffoldPadding).imePadding(),
                 padding = PaddingValues(
@@ -210,12 +336,31 @@ internal fun MusicSearchPage(
                 ),
                 query = query,
                 results = results,
-                searching = model.searching,
-                onRefresh = model::refreshSearch,
-                onLoadMore = if (model.searchHasMore) model::loadMoreSearch else null,
-                category = category,
+                searching = if (workshopTabActive) workshopSearching else model.searching,
+                onRefresh = {
+                    if (workshopTabActive) {
+                        workshopRequestedOffset = 0
+                        workshopSearching = true
+                        workshopRequestNonce++
+                        snapshotFlow { workshopSearching }.first { !it }
+                    } else {
+                        model.refreshSearch()
+                    }
+                },
+                onLoadMore = if (workshopTabActive) {
+                    workshopNextOffset?.let { offset ->
+                        {
+                            workshopRequestedOffset = offset
+                            workshopSearching = true
+                            workshopRequestNonce++
+                        }
+                    }
+                } else (model::loadMoreSearch).takeIf { model.searchHasMore },
+                loadMoreFailed = workshopTabActive && workshopError != null,
+                category = if (workshopTabActive) SearchCategory.SONG else category,
                 active = isActive,
                 history = history,
+                emptyDetailOverride = if (workshopTabActive) workshopError else null,
                 onSelectHistory = { term ->
                     model.search(term)
                     model.recordSearchHistory(term)
@@ -397,6 +542,8 @@ private fun SearchContent(
     onSelectHistory: (String) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
+    emptyDetailOverride: String? = null,
+    loadMoreFailed: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     val canRefresh = query.isNotBlank()
@@ -456,7 +603,7 @@ private fun SearchContent(
                 results.isEmpty() -> item("empty") {
                     SearchStatus(
                         tr("category_search_no_results", "没有找到匹配的音乐"),
-                        detail = tr("search_refine_query", "试试缩短关键词或换个词。"),
+                        detail = emptyDetailOverride ?: tr("search_refine_query", "试试缩短关键词或换个词。"),
                     )
                 }
                 else -> {
@@ -483,7 +630,10 @@ private fun SearchContent(
                             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                                 if (searching) {
                                     if (!refresh.isRefreshing) SearchLoading(Modifier.padding(top = 16.dp))
-                                } else SearchTextAction(tr("load_more", "加载更多"), active, onLoadMore)
+                                } else SearchTextAction(
+                                    if (loadMoreFailed) tr("retry", "重试") else tr("load_more", "加载更多"),
+                                    active, onLoadMore,
+                                )
                             }
                         }
                     }

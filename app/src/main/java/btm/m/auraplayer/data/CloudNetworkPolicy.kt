@@ -52,6 +52,7 @@ object CloudHttpClient {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
+            .addNetworkInterceptor(WorkshopClient.scopedAuth)
             .build()
     }
 }

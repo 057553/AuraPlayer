@@ -25,6 +25,7 @@ import btm.m.auraplayer.data.Appearance
 import btm.m.auraplayer.data.CutoutRingConfig
 import btm.m.auraplayer.data.CutoutRingContent
 import btm.m.auraplayer.data.DesktopWidgetConfig
+import btm.m.auraplayer.data.DeviceProfile
 import btm.m.auraplayer.lyrics.LlmTranslationConfig
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
 import btm.m.auraplayer.ui.navigation.NavigationStyle
@@ -128,8 +129,6 @@ internal enum class SettingsSearchCategory {
 }
 
 internal enum class InlineSettingKey {
-    APP_GLASS_MATERIAL,
-    LIQUID_GLASS_VERSION,
     SETTINGS_ICON_FAMILY,
     SETTINGS_ICON_STYLE,
     NAVIGATION_STYLE,
@@ -234,6 +233,7 @@ internal fun buildSettingsSearchEntries(
     val lyricLibraryTitle = tr("lyric_library", "歌词库")
     val audioTitle = tr("audio_settings", "音频")
     val cutoutRingTitle = tr("cutout_ring", "挖孔光环")
+    val workshopTitle = tr("aura_workshop", "Aura 工坊")
     val rearScreenTitle = tr("rear_screen", "背屏")
     val aboutTitle = tr("about", "关于")
     val otherTitle = tr("other", "其他")
@@ -381,7 +381,7 @@ internal fun buildSettingsSearchEntries(
                     category = SettingsSearchCategory.APPEARANCE,
                     title = tr("liquid_glass_version", "Liquid Glass 版本"),
                     summary = settings.liquidGlassVersion.number.toString(),
-                    path = listOf(appearance),
+                    path = listOf(appearance, tr("app_glass_material", "材质")),
                     target = SettingsSearchTarget.Route("appearance_settings"),
                 ),
             )
@@ -750,7 +750,7 @@ internal fun buildSettingsSearchEntries(
             SettingsSearchEntry(
                 id = "select_language",
                 category = SettingsSearchCategory.APPEARANCE,
-                title = tr("select_language", "选择语言"),
+                title = tr("select_language", "语言"),
                 path = listOf(appearance),
                 keywords = listOf(
                     appearance,
@@ -785,7 +785,7 @@ internal fun buildSettingsSearchEntries(
                     tr("player_prefer_embedded_lyrics", "优先显示音频内置歌词"),
                     llmTitle,
                     floatingLyricsTitle,
-                    tr("island_lyrics_title", "超级岛歌词"),
+                    islandLyricsTitle(),
                     tr("player_lyric_copy_mode", "歌词复制方式"),
                     "lyrics", "lrc", "ttml", "歌词库", "歌词",
                 ),
@@ -976,6 +976,17 @@ internal fun buildSettingsSearchEntries(
         )
         add(
             SettingsSearchEntry(
+                id = "bluetooth_lyrics",
+                category = SettingsSearchCategory.PLAYBACK,
+                title = tr("bluetooth_lyrics", "蓝牙歌词"),
+                summary = tr("bluetooth_lyrics_summary", "在支持的蓝牙车机或音响上，通过歌曲标题栏同步显示当前歌词"),
+                path = listOf(lyricsTitle, tr("lyrics_group_external_lyrics", "桌面与系统歌词")),
+                keywords = listOf(playback, lyricsTitle, "bluetooth", "avrcp", "蓝牙", "车机"),
+                target = SettingsSearchTarget.Route("lyrics_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
                 id = "floating_lyrics_material",
                 category = SettingsSearchCategory.PLAYBACK,
                 title = tr("floating_lyrics_material_title", "悬浮歌词背景材质"),
@@ -994,14 +1005,14 @@ internal fun buildSettingsSearchEntries(
             SettingsSearchEntry(
                 id = "island_lyrics",
                 category = SettingsSearchCategory.PLAYBACK,
-                title = tr("island_lyrics_title", "超级岛歌词"),
+                title = islandLyricsTitle(),
                 path = listOf(lyricsTitle),
                 keywords = listOf(
                     playback,
                     lyricsTitle,
-                    tr("island_lyrics_group_shizuku", "Shizuku 限制绕过（可选）"),
-                    "hyper island", "island", "shizuku", "灵动岛", "通知栏歌词",
-                ),
+                    tr("island_lyrics_provider_live_update", "Android 实时通知（Live Updates）"),
+                    "island", "灵动岛", "通知栏歌词",
+                ) + if (DeviceProfile.isHyperOs) listOf("hyper island", "shizuku") else emptyList(),
                 target = SettingsSearchTarget.Route("island_lyrics"),
             ),
         )
@@ -1083,6 +1094,25 @@ internal fun buildSettingsSearchEntries(
                     "cutout", "ring", "camera", "挖孔", "光环", "进度环",
                 ),
                 target = SettingsSearchTarget.Route("cutout_ring"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "aura_workshop",
+                category = SettingsSearchCategory.DEVICE_EXTENSIONS,
+                title = workshopTitle,
+                summary = tr("workshop_settings_summary", "插件市场、第三方音源、音效预设与主题扩展"),
+                keywords = listOf(
+                    tr("workshop_tab_local", "本地"),
+                    tr("workshop_tab_cloud", "云端仓库"),
+                    tr("workshop_cat_source", "音源导入"),
+                    tr("workshop_cat_theme", "界面主题"),
+                    tr("workshop_cat_audio", "音效调校"),
+                    tr("workshop_cat_lyrics", "歌词视觉"),
+                    tr("workshop_cat_language", "语言扩展"),
+                    "workshop", "plugin", "market", "插件", "工坊", "音源", "仓库",
+                ),
+                target = SettingsSearchTarget.Route("aura_workshop"),
             ),
         )
         if (rearScreenSupported) {

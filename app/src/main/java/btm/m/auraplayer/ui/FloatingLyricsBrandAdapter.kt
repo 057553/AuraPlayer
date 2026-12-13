@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import btm.m.auraplayer.data.DeviceProfile
 import java.util.Locale
 
 enum class FloatingLyricsBrand {
@@ -24,7 +25,7 @@ enum class FloatingLyricsBrand {
 
 /**
  * Mainstream Android OEM/ROM compatibility helper for SYSTEM_ALERT_WINDOW floating lyrics
- * (Xiaomi HyperOS/MIUI, OPPO/OnePlus/Realme ColorOS/OxygenOS, vivo/iQOO OriginOS,
+ * (Xiaomi HyperOS, OPPO/OnePlus/Realme ColorOS/OxygenOS, vivo/iQOO OriginOS,
  * Samsung OneUI, Honor MagicOS, Meizu Flyme, Pixel/Motorola/Nothing/AOSP; excluding Huawei).
  */
 object FloatingLyricsBrandAdapter {
@@ -34,20 +35,16 @@ object FloatingLyricsBrandAdapter {
         val brand = Build.BRAND.orEmpty().lowercase(Locale.US)
         val combined = "$manufacturer $brand"
         return when {
-            combined.contains("xiaomi") ||
-                combined.contains("redmi") ||
-                combined.contains("poco") ||
-                systemProperty("ro.miui.ui.version.name").isNotEmpty() ||
-                systemProperty("ro.mi.os.version.name").isNotEmpty() -> FloatingLyricsBrand.XIAOMI
+            DeviceProfile.isHyperOs -> FloatingLyricsBrand.XIAOMI
 
             combined.contains("oppo") ||
                 combined.contains("oneplus") ||
                 combined.contains("realme") ||
-                systemProperty("ro.build.version.oplusrom").isNotEmpty() -> FloatingLyricsBrand.OPPO_GROUP
+                DeviceProfile.systemProperty("ro.build.version.oplusrom").isNotEmpty() -> FloatingLyricsBrand.OPPO_GROUP
 
             combined.contains("vivo") ||
                 combined.contains("iqoo") ||
-                systemProperty("ro.vivo.os.version").isNotEmpty() -> FloatingLyricsBrand.VIVO
+                DeviceProfile.systemProperty("ro.vivo.os.version").isNotEmpty() -> FloatingLyricsBrand.VIVO
 
             combined.contains("samsung") -> FloatingLyricsBrand.SAMSUNG
 
@@ -102,7 +99,7 @@ object FloatingLyricsBrandAdapter {
     }
 
     fun brandDisplayName(brand: FloatingLyricsBrand = detectBrand()): String = when (brand) {
-        FloatingLyricsBrand.XIAOMI -> tr("floating_lyrics_brand_xiaomi", "小米 / Redmi（HyperOS / MIUI）")
+        FloatingLyricsBrand.XIAOMI -> tr("floating_lyrics_brand_xiaomi", "小米澎湃 OS")
         FloatingLyricsBrand.OPPO_GROUP -> tr("floating_lyrics_brand_oppo", "OPPO / 一加 / 真我（ColorOS）")
         FloatingLyricsBrand.VIVO -> tr("floating_lyrics_brand_vivo", "vivo / iQOO（OriginOS）")
         FloatingLyricsBrand.SAMSUNG -> tr("floating_lyrics_brand_samsung", "三星（One UI）")
@@ -304,10 +301,4 @@ object FloatingLyricsBrandAdapter {
         }
         return false
     }
-
-    private fun systemProperty(key: String): String = runCatching {
-        val cls = Class.forName("android.os.SystemProperties")
-        val method = cls.getMethod("get", String::class.java, String::class.java)
-        (method.invoke(null, key, "") as? String).orEmpty().trim()
-    }.getOrDefault("")
 }

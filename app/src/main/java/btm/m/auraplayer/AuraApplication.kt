@@ -36,6 +36,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     lateinit var settings: AuraSettings; private set
     lateinit var cutoutRing: CutoutRingSettings; private set
     lateinit var desktopWidget: DesktopWidgetSettings; private set
+    lateinit var workshop: WorkshopStore; private set
     lateinit var cutoutRingController: btm.m.auraplayer.ui.CutoutRingOverlayController; private set
     lateinit var lyricLibrary: btm.m.auraplayer.lyrics.LyricLibraryStore; private set
     lateinit var lyricsRepository: btm.m.auraplayer.lyrics.LyricsRepository; private set
@@ -100,6 +101,8 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         I18n.initialize(this, settings.value.language)
         cutoutRing = CutoutRingSettings(this)
         desktopWidget = DesktopWidgetSettings(this)
+        workshop = WorkshopStore(this)
+        workshop.reapplyRuntimeOverlays()
         cutoutRingController = btm.m.auraplayer.ui.CutoutRingOverlayController(this, cutoutRing)
         lyricLibrary = btm.m.auraplayer.lyrics.LyricLibraryStore(this)
         lyricsRepository = btm.m.auraplayer.lyrics.LyricsRepository(
@@ -109,6 +112,13 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
             preferEmbeddedLyricsProvider = { nowPlaying.state.value.preferEmbeddedLyrics },
             lyricLibraryProvider = { lyricLibrary },
             preferLyricLibraryProvider = { nowPlaying.state.value.preferLyricLibrary },
+            workshopLyricsProvider = { song ->
+                song.workshopPluginId?.let { id ->
+                    workshop.getSourcePayload(id)?.let { source ->
+                        WorkshopClient.sourceLyricsBlocking(source, workshop.getSourceCredentials(id), song)
+                    }
+                }
+            },
         )
         floatingLyrics = FloatingLyricsSettings(this)
         floatingLyricsController = btm.m.auraplayer.ui.FloatingLyricsOverlayController(this, floatingLyrics)

@@ -56,6 +56,7 @@ import btm.m.auraplayer.data.BottomNavigationTab
 import btm.m.auraplayer.data.NETEASE_CLOUD_DRIVE_SOURCE
 import btm.m.auraplayer.data.PROVIDER_QQ
 import btm.m.auraplayer.data.SongSort
+import btm.m.auraplayer.data.workshopPluginId
 import btm.m.auraplayer.data.netease
 import btm.m.auraplayer.update.AppUpdateManager
 import btm.m.auraplayer.update.UpdateInfo
@@ -92,6 +93,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
+import top.yukonga.miuix.kmp.icon.symbol.CloudFill
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.*
 
@@ -635,7 +637,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                         val activeHomeTarget = when {
                             tab != 0 -> null
                             settings.cloudDisabled || settings.homeContent == "local" -> btm.m.auraplayer.data.HomeBannerTarget.LOCAL
-                            settings.homeContent == "netease" -> btm.m.auraplayer.data.HomeBannerTarget.NETEASE
+                            settings.homeContent == "netease" || settings.homeContent.startsWith("workshop:") -> btm.m.auraplayer.data.HomeBannerTarget.NETEASE
                             settings.homeContent == "qq" -> btm.m.auraplayer.data.HomeBannerTarget.QQ
                             else -> btm.m.auraplayer.data.HomeBannerTarget.LOCAL
                         }
@@ -766,26 +768,40 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             }
                             val immersiveTop = if (immersiveHomeBanner) padding.calculateTopPadding() else 0.dp
                             when (tab) {
-                                0 -> when (homeContent) {
-                                    "netease" -> CloudHomePage(
-                                        model = model,
-                                        padding = homeContentPadding,
-                                        login = { open("login") },
-                                        onRecommended = { open("cloud_recommended") },
-                                        onCharts = { open("cloud_charts") },
-                                        immersiveTopPadding = immersiveTop,
-                                        onReport = { open("cloud_report") },
-                                    )
-                                    "qq" -> QqHomePage(model, homeContentPadding, { open("qq_login") }, immersiveTop) {
-                                        open("qq_charts")
+                                0 -> {
+                                    val workshopHomePlugin = if (homeContent.startsWith("workshop:")) {
+                                        val wsState by model.app.workshop.state.collectAsState()
+                                        wsState.installed.firstOrNull {
+                                            it.enabled && "workshop:${it.manifest.id}" == homeContent && it.manifest.sourcePayload != null
+                                        }
+                                    } else null
+                                    when {
+                                        homeContent == "netease" -> CloudHomePage(
+                                            model = model,
+                                            padding = homeContentPadding,
+                                            login = { open("login") },
+                                            onRecommended = { open("cloud_recommended") },
+                                            onCharts = { open("cloud_charts") },
+                                            immersiveTopPadding = immersiveTop,
+                                            onReport = { open("cloud_report") },
+                                        )
+                                        homeContent == "qq" -> QqHomePage(model, homeContentPadding, { open("qq_login") }, immersiveTop) {
+                                            open("qq_charts")
+                                        }
+                                        workshopHomePlugin != null -> WorkshopSourceHomePage(
+                                            model = model,
+                                            plugin = workshopHomePlugin,
+                                            padding = homeContentPadding,
+                                            immersiveTopPadding = immersiveTop,
+                                        )
+                                        else -> LocalHomePage(
+                                            model = model,
+                                            library = checkNotNull(homeLibrary).value,
+                                            padding = homeContentPadding,
+                                            requestPermission = requestPermission,
+                                            immersiveTopPadding = immersiveTop,
+                                        )
                                     }
-                                    else -> LocalHomePage(
-                                        model = model,
-                                        library = checkNotNull(homeLibrary).value,
-                                        padding = homeContentPadding,
-                                        requestPermission = requestPermission,
-                                        immersiveTopPadding = immersiveTop,
-                                    )
                                 }
                                 1 -> CloudHubPage(
                                     model = model,
@@ -798,6 +814,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     openQqPurchased = { open("qq_purchased") },
                                     openQqCharts = { open("qq_charts") },
                                     openLyricBookmarks = { open("lyric_bookmarks") },
+                                    openWorkshopSource = { open("workshop_source:$it") },
                                 )
                                 2 -> SongsPage(
                                     model = model,
@@ -1091,6 +1108,10 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     var widgetTierTab by rememberSaveable { mutableIntStateOf(3) }
     var reportTab by rememberSaveable { mutableIntStateOf(0) }
     var reportRefreshNonce by rememberSaveable { mutableIntStateOf(0) }
+    var workshopTab by rememberSaveable { mutableIntStateOf(0) }
+    var workshopImportNonce by rememberSaveable { mutableIntStateOf(0) }
+    var workshopRefreshNonce by rememberSaveable { mutableIntStateOf(0) }
+    var workshopRepoNonce by rememberSaveable { mutableIntStateOf(0) }
     var chartsTab by rememberSaveable { mutableIntStateOf(0) }
     var qqChartsTab by rememberSaveable { mutableIntStateOf(0) }
     var purchasedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -1105,12 +1126,19 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         route.startsWith("collection:") -> "collection"
         route.startsWith("spatial_cover_preview:") -> "spatial_cover_preview"
         route.startsWith("home_order:") -> "home_order"
+        route.startsWith("workshop_source:") -> "workshop_source"
         route.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") -> route.substringBefore(':')
         else -> route
     }
     val collection = destination?.collection ?: albumInfoDestination?.collection
     val catalog = collection?.isCatalog() == true
     val app = LocalContext.current.applicationContext as AuraApplication
+    val workshopSource = if (page == "workshop_source") {
+        val workshopState by app.workshop.state.collectAsState()
+        workshopState.installed.firstOrNull {
+            it.enabled && it.manifest.id == route.substringAfter(':') && it.manifest.sourcePayload != null
+        }
+    } else null
     val nowPlayingConfig by app.nowPlaying.state.collectAsState()
     val activeCatalogDestination = destination ?: albumInfoDestination
     val activeCatalogTracks = activeCatalogDestination?.cloud?.songs ?: collection?.songs.orEmpty()
@@ -1192,13 +1220,15 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "lyric_library" -> tr("lyric_library", "歌词库")
         "floating_lyrics" -> tr("floating_lyrics_title", "悬浮歌词")
         "floating_lyrics_material" -> tr("floating_lyrics_material_title", "背景材质参数调整")
-        "island_lyrics" -> tr("island_lyrics_title", "超级岛歌词")
+        "island_lyrics" -> islandLyricsTitle()
         "aura_sing" -> tr("aura_sing_title", "Aura Sing")
         "aura_sing_downloads" -> tr("spatial_model_downloads", "模型下载")
         "aura_sing_cache" -> tr("aura_sing_cache_title", "伴奏与人声分离缓存")
         "spatial_cover_downloads" -> tr("spatial_model_downloads", "模型下载")
         "spatial_cover_cache" -> tr("spatial_cover_cache_title", "空间封面数据缓存")
         "cutout_ring" -> tr("cutout_ring", "挖孔光环")
+        "aura_workshop" -> tr("aura_workshop", "Aura 工坊")
+        "workshop_source" -> workshopSource?.manifest?.localizedName(I18n.language) ?: tr("aura_workshop", "Aura 工坊")
         "rear_screen" -> tr("rear_screen", "背屏")
         "about" -> tr("about", "关于")
         "other_settings" -> tr("other", "其他")
@@ -1295,6 +1325,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     val isLocalUserPlaylist = localPlaylist != null
     val isOwnedCloudPlaylist = playlistPage && model.isOwnedNeteasePlaylist(playlistCloud)
     val isDailyCollection = effectiveCollection?.key == "cloud:daily"
+    val workshopState by app.workshop.state.collectAsState()
     val playlistVisibleByKey = remember(model.songs) { model.songs.associateBy { it.key } }
     val playlistRawTracks = remember(
         playlistPage,
@@ -1303,10 +1334,13 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         playlistCloud?.songs,
         effectiveCollection?.songs,
         playlistVisibleByKey,
+        workshopState.installed,
     ) {
         if (!playlistPage || effectiveCollection == null) emptyList()
-        else if (localPlaylist != null) localPlaylist.songKeys.mapNotNull(playlistVisibleByKey::get).distinctBy { it.key }
-        else (playlistCloud?.songs ?: effectiveCollection.songs.filter { it.cloud || it.key in playlistVisibleByKey }).distinctBy { it.key }
+        else if (localPlaylist != null) model.localPlaylistTracks(localPlaylist)
+        else (playlistCloud?.songs ?: effectiveCollection.songs.filter {
+            it.cloud || it.workshopPluginId != null || it.key in playlistVisibleByKey
+        }).distinctBy { it.key }
     }
     val playlistSortedTracks = remember(playlistRawTracks, playlistSortOrder) {
         playlistSortOrder.applyToPlaylist(playlistRawTracks)
@@ -1392,6 +1426,34 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                 MochiToolbarIconButton(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新")) { model.refreshCloudPurchased(force = true) }
             } else if (page == "qq_purchased") {
                 MochiToolbarIconButton(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新")) { model.refreshQq() }
+            } else if (page == "aura_workshop") {
+                MochiToolbarMenu(
+                    actions = listOf(
+                        ToolbarMenuItem(
+                            label = tr("workshop_import_local", "导入本地插件包"),
+                            icon = MiuixIcons.Symbol.UploadCloud.toImageVector(),
+                        ) { workshopImportNonce++ },
+                        ToolbarMenuItem(
+                            label = tr("workshop_manage_repos", "仓库源管理"),
+                            icon = MiuixIcons.Symbol.CloudFill.toImageVector(),
+                        ) { workshopRepoNonce++ },
+                        ToolbarMenuItem(
+                            label = tr("workshop_refresh_cloud", "刷新云端仓库"),
+                            icon = MiuixIcons.Symbol.Refresh.toImageVector(),
+                        ) { workshopRefreshNonce++ },
+                    ),
+                    companion = if (workshopTab == 0) {
+                        ToolbarAction(
+                            icon = MiuixIcons.Symbol.UploadCloud.toImageVector(),
+                            label = tr("workshop_import_local", "导入本地插件包"),
+                        ) { workshopImportNonce++ }
+                    } else {
+                        ToolbarAction(
+                            icon = MiuixIcons.Symbol.Refresh.toImageVector(),
+                            label = tr("workshop_refresh_cloud", "刷新云端仓库"),
+                        ) { workshopRefreshNonce++ }
+                    },
+                )
             } else if (playlistPage && effectiveCollection != null) {
                 PlaylistToolbarMenu(
                     model = model,
@@ -1412,7 +1474,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                 )
             }
         },
-        toolbarActionsInset = if (cloudUploadAction != null) MochiToolbarGroupTitleInset else 64.dp,
+        toolbarActionsInset = if (cloudUploadAction != null || page == "aura_workshop") MochiToolbarGroupTitleInset else 64.dp,
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
         floatingToolbar = {
             if (playlistPage && effectiveCollection != null) {
@@ -1479,6 +1541,10 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                     },
                 )
                 "effect_library" -> SoftGlassHeaderTabs(listOf(tr("builtin_presets", "内置预设"), tr("user_presets", "用户预设")), presetTab) { presetTab = it }
+                "aura_workshop" -> SoftGlassHeaderTabs(
+                    listOf(tr("workshop_tab_local", "本地"), tr("workshop_tab_cloud", "云端仓库")),
+                    workshopTab,
+                ) { workshopTab = it }
                 "floating_lyrics_material" -> SoftGlassHeaderTabs(
                     listOf(
                         tr("floating_lyrics_material_solid", "纯色"),
@@ -1486,10 +1552,19 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                     ),
                     floatingLyricsMaterialTab.coerceIn(0, btm.m.auraplayer.data.FloatingLyricsBackgroundMaterial.entries.lastIndex),
                 ) { floatingLyricsMaterialTab = it }
-                "cloud_settings" -> SoftGlassHeaderTabs(
-                    listOf(tr("cloud_tab_general", "通用"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
-                    cloudTab,
-                ) { cloudTab = it }
+                "cloud_settings" -> {
+                    val workshopState by model.app.workshop.state.collectAsState()
+                    val lang = I18n.language
+                    val workshopSourceTabs = workshopState.installed
+                        .filter { it.enabled && it.manifest.category == btm.m.auraplayer.data.WorkshopCategory.SOURCE && it.manifest.sourcePayload != null }
+                        .map { it.manifest.localizedName(lang) }
+                    val tabs = listOf(tr("cloud_tab_general", "通用"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")) + workshopSourceTabs
+                    SoftGlassHeaderTabs(
+                        tabs = tabs,
+                        selected = cloudTab.coerceIn(0, tabs.lastIndex),
+                        scrollable = tabs.size > 3,
+                    ) { cloudTab = it }
+                }
                 "desktop_widget_settings" -> SoftGlassHeaderTabs(
                     tabs = listOf("2 × 1", "2 × 2", "4 × 1", "4 × 2", "4 × 3", "4 × 4"),
                     selected = widgetTierTab,
@@ -1719,6 +1794,17 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "spatial_cover_downloads" -> SpatialCoverDownloadsPage(contentPadding)
             "spatial_cover_cache" -> SpatialCoverCachePage(contentPadding, open)
             "cutout_ring" -> CutoutRingSettingsPage(contentPadding)
+            "aura_workshop" -> AuraWorkshopPage(
+                model = model,
+                padding = contentPadding,
+                tab = workshopTab,
+                onSwitchTab = { workshopTab = it },
+                importTriggerNonce = workshopImportNonce,
+                refreshTriggerNonce = workshopRefreshNonce,
+                repoSheetTriggerNonce = workshopRepoNonce,
+                open = open,
+            )
+            "workshop_source" -> workshopSource?.let { WorkshopSourceHomePage(model, it, contentPadding) }
             "rear_screen" -> RearScreenSettingsPage(contentPadding)
             "about" -> AboutPage(model, contentPadding, open, onEnterOobe)
             "other_settings" -> OtherSettingsPage(model, contentPadding, open)

@@ -635,7 +635,7 @@ fun LlmTranslationCachePage(
             ) { route ->
                 when (route) {
                     CacheActionsRoute -> AuraMochiSheetScaffold(
-                        modifier = Modifier.fillMaxSize().background(surface),
+                        modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         header = {
@@ -1084,7 +1084,7 @@ private fun TranslationLinesSheet(
     enabled: Boolean,
     onLineClick: (Int) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(LocalAuraSheetBackground.current)) {
+    Column(Modifier.fillMaxSize().auraSheetPageBackground()) {
         AuraMochiSheetHeader(
             title = tr("llm_edit_lines", "编辑译文"),
             onClose = onClose,
@@ -1146,7 +1146,7 @@ private fun TranslationLineSheet(
     val blurBand = headerHeight + 24.dp
     val fadeStart = (headerHeight / blurBand).coerceIn(0f, 1f)
 
-    Box(Modifier.fillMaxSize().background(background)) {
+    Box(Modifier.fillMaxSize().auraSheetPageBackground()) {
         Column(
             Modifier.fillMaxSize()
                 .then(if (scrolled) Modifier.layerBackdrop(backdrop) else Modifier)

@@ -1168,7 +1168,7 @@ internal fun resolvePlaylistCoverUri(
     if (collection.artwork.isNotBlank()) return collection.artwork
     val localPlaylist = model.history.playlists().find { "playlist:${it.id}" == collection.key }
     val tracks = if (localPlaylist != null) {
-        model.songs.filter { it.key in localPlaylist.songKeys }
+        model.localPlaylistTracks(localPlaylist)
     } else {
         cloud?.songs ?: collection.songs
     }
@@ -1462,12 +1462,13 @@ internal fun CollectionPage(
 ) {
     val revision = model.history.revision
     val localPlaylist = remember(collection.key, revision) { model.history.playlists().find { "playlist:${it.id}" == collection.key } }
+    val workshopState by model.app.workshop.state.collectAsState()
     val visibleByKey = remember(model.songs) { model.songs.associateBy { it.key } }
-    val rawTracks = remember(localPlaylist, model.songs, cloud?.songs, collection.songs, visibleByKey) {
+    val rawTracks = remember(localPlaylist, model.songs, cloud?.songs, collection.songs, visibleByKey, workshopState.installed) {
         if (localPlaylist != null) {
-            localPlaylist.songKeys.mapNotNull(visibleByKey::get).distinctBy { it.key }
+            model.localPlaylistTracks(localPlaylist)
         } else {
-            (cloud?.songs ?: collection.songs.filter { it.cloud || it.key in visibleByKey }).distinctBy { it.key }
+            (cloud?.songs ?: collection.songs.filter { it.cloud || it.workshopPluginId != null || it.key in visibleByKey }).distinctBy { it.key }
         }
     }
     val tracks = remember(rawTracks, sortOrder) { sortOrder.applyToPlaylist(rawTracks) }
@@ -2130,7 +2131,7 @@ private fun RankSongRow(
 fun LocalPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
     val revision = model.history.revision
     val playlists = remember(revision) { model.history.playlists() }
-    val songByKey = remember(model.songs) { model.songs.associateBy { it.key } }
+    val workshopState by model.app.workshop.state.collectAsState()
     var creating by remember { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<LocalPlaylist?>(null) }
@@ -2138,7 +2139,7 @@ fun LocalPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         run {
             items(playlists, key = { it.id }) { playlist ->
-                val tracks = playlist.songKeys.mapNotNull(songByKey::get)
+                val tracks = remember(playlist, model.songs, workshopState.installed) { model.localPlaylistTracks(playlist) }
                 SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
                     Row(Modifier.fillMaxWidth().clickable { model.openCollection(MusicCollection("playlist:${playlist.id}", playlist.name, "", tracks)) }
                         .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

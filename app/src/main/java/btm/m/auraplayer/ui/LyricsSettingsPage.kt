@@ -15,11 +15,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import btm.m.auraplayer.AuraApplication
-import btm.m.auraplayer.data.isXiaomiOrRedmiBrand
+import btm.m.auraplayer.data.HyperIslandLyricsProvider
 import btm.m.auraplayer.lyrics.LyricReaderBackgroundColorMode
 import btm.m.auraplayer.lyrics.LyricReaderBackgroundStyle
 import btm.m.auraplayer.lyrics.LyricReaderPreferences
 import btm.m.auraplayer.playback.LyricCopyMode
+import btm.m.auraplayer.playback.PlaybackPreferences
+import btm.m.auraplayer.playback.PlaybackService
 
 @Composable
 fun LyricsSettingsPage(
@@ -38,11 +40,14 @@ fun LyricsSettingsPage(
     val state by store.state.collectAsState()
     val floatingConfig by floatingStore.state.collectAsState()
     val islandConfig by islandStore.state.collectAsState()
+    val playbackPreferences = remember(app) { PlaybackPreferences(app) }
+    var bluetoothLyricsEnabled by remember(playbackPreferences) {
+        mutableStateOf(playbackPreferences.bluetoothLyricsEnabled)
+    }
     var readerBackground by remember(readerPreferences) { mutableStateOf(readerPreferences.backgroundStyle) }
     var readerBackgroundColorMode by remember(readerPreferences) { mutableStateOf(readerPreferences.backgroundColorMode) }
     var readerBackgroundColor by remember(readerPreferences) { mutableIntStateOf(readerPreferences.backgroundColor) }
     var readerUsesOklab by remember(readerPreferences) { mutableStateOf(readerPreferences.useOklabCoverColor) }
-    val showHyperIslandLyricsEntry = remember { isXiaomiOrRedmiBrand() }
     var canDrawFloatingLyrics by remember { mutableStateOf(FloatingLyricsBrandAdapter.canDrawOverlays(context)) }
     var pendingFloatingLyricsEnable by remember { mutableStateOf(false) }
     var showFloatingLyricsPermDialog by remember { mutableStateOf(false) }
@@ -65,7 +70,7 @@ fun LyricsSettingsPage(
         when (targetId) {
             "prefer_lyric_library", "lyric_library", "prefer_embedded_lyrics", "lyric_reader_background_style" -> 0
             "llm_translation", "lyric_copy_mode" -> 1
-            "floating_lyrics", "island_lyrics" -> 2
+            "floating_lyrics", "bluetooth_lyrics", "island_lyrics" -> 2
             else -> null
         }
     }
@@ -235,6 +240,17 @@ fun LyricsSettingsPage(
                         }
                     }
                 }
+                SettingsHighlightItem("bluetooth_lyrics") {
+                    SwitchPreference(
+                        title = tr("bluetooth_lyrics", "蓝牙歌词"),
+                        summary = tr("bluetooth_lyrics_summary", "在支持的蓝牙车机或音响上，通过歌曲标题栏同步显示当前歌词"),
+                        checked = bluetoothLyricsEnabled,
+                    ) { enabled ->
+                        playbackPreferences.bluetoothLyricsEnabled = enabled
+                        bluetoothLyricsEnabled = enabled
+                        PlaybackService.activeInstance?.refreshBluetoothLyrics()
+                    }
+                }
                 BlurAnimatedVisibility(
                     visible = floatingConfig.enabled && canDrawFloatingLyrics,
                     label = "lyrics-floating-lyrics-customize",
@@ -247,11 +263,16 @@ fun LyricsSettingsPage(
                         ),
                     ) { open("floating_lyrics") }
                 }
-                if (showHyperIslandLyricsEntry) {
-                    SettingsHighlightItem("island_lyrics") {
-                        Preference(
-                            title = tr("island_lyrics_title", "超级岛歌词"),
-                            summary = if (islandConfig.enabled) {
+                SettingsHighlightItem("island_lyrics") {
+                    Preference(
+                        title = islandLyricsTitle(),
+                        summary = when (islandConfig.effectiveProvider) {
+                            HyperIslandLyricsProvider.LIVE_UPDATE -> liveUpdateLyricsSummary()
+                            HyperIslandLyricsProvider.HYPERLYRICS_ENHANCED -> tr(
+                                "island_lyrics_provider_hyperlyrics_enhanced",
+                                "HyperLyrics Enhanced 兼容实现",
+                            )
+                            HyperIslandLyricsProvider.AURA_PLAYER -> if (islandConfig.enabled) {
                                 tr(
                                     "island_lyrics_entry_enabled_summary",
                                     "已开启，点击配置摘要态图标、展开样式与 Shizuku 限制绕过",
@@ -261,9 +282,9 @@ fun LyricsSettingsPage(
                                     "island_lyrics_entry_summary",
                                     "在小米超级岛同步显示实时歌词，支持摘要态图标、展开卡片与可选 Shizuku 绕过",
                                 )
-                            },
-                        ) { open("island_lyrics") }
-                    }
+                            }
+                        },
+                    ) { open("island_lyrics") }
                 }
             }
         }

@@ -57,6 +57,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
 
 @Composable
 internal fun CloudHubPage(
@@ -70,10 +72,32 @@ internal fun CloudHubPage(
     openQqPurchased: () -> Unit,
     openQqCharts: () -> Unit,
     openLyricBookmarks: () -> Unit,
+    openWorkshopSource: (String) -> Unit,
 ) {
     val user = model.account
     val settings = model.settings.value
     val source = settings.cloudSource
+    val workshopStore = model.app.workshop
+    val workshopState by workshopStore.state.collectAsState()
+    val lang = I18n.language
+    val enabledWorkshopSources = remember(workshopState.installed) {
+        workshopState.installed.filter {
+            it.enabled && it.manifest.category == btm.m.auraplayer.data.WorkshopCategory.SOURCE && it.manifest.sourcePayload != null
+        }
+    }
+    val dedicatedWorkshopSource = remember(source, enabledWorkshopSources) {
+        if (source.startsWith("workshop:")) {
+            enabledWorkshopSources.firstOrNull { "workshop:${it.manifest.id}" == source }
+        } else null
+    }
+    if (dedicatedWorkshopSource != null) {
+        WorkshopSourceHomePage(
+            model = model,
+            plugin = dedicatedWorkshopSource,
+            padding = padding,
+        )
+        return
+    }
     val showNetease = source != "qq"
     val showQq = source != "netease"
     val pullToRefreshState = rememberPullToRefreshState()
@@ -158,6 +182,18 @@ internal fun CloudHubPage(
         ),
     ) {
         LazyColumn(pageContentModifier(), contentPadding = verticalPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (source == "all" || source.startsWith("workshop:")) {
+                items(enabledWorkshopSources, key = { "workshop:${it.manifest.id}" }) { plugin ->
+                    Box(Modifier.padding(horizontal = pageMargin)) {
+                        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
+                            Preference(
+                                title = plugin.manifest.localizedName(lang),
+                                summary = plugin.manifest.localizedSummary(lang),
+                            ) { openWorkshopSource(plugin.manifest.id) }
+                        }
+                    }
+                }
+            }
             if (showNetease) {
                 item("account") {
                     CloudAccountHeaderCard(
@@ -308,6 +344,7 @@ internal fun CloudHubPage(
             if (showQq) qqSection(model, settings.cloudShowVipLevel, pageMargin, loginQq, openQqPurchased, openQqCharts)
         }
     }
+
 }
 
 private data class CloudQuickCardData(

@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.data.WorkshopCategory
+import btm.m.auraplayer.data.stripParentheticalSuffix
 import btm.m.auraplayer.lyrics.LlmApiProvider
 import btm.m.auraplayer.lyrics.LlmEndpointSupport
 import btm.m.auraplayer.lyrics.LlmLyricLanguageSupport
@@ -84,6 +86,14 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
     val app = context.applicationContext as AuraApplication
     val store = app.llmTranslation
     val state by store.state.collectAsState()
+    val workshopStore = app.workshop
+    val workshopState by workshopStore.state.collectAsState()
+    val enabledLyricsStylePlugins = remember(workshopState.installed) {
+        workshopState.installed.filter {
+            it.enabled && it.manifest.category == WorkshopCategory.LYRICS &&
+                !it.manifest.lyricsPayload?.translationStylePrompt.isNullOrBlank()
+        }
+    }
     val apiKey by store.activeApiKey.collectAsState()
     val backdrop = LocalToolbarBackdrop.current
     val scope = rememberCoroutineScope()
@@ -463,6 +473,26 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                     }
 
                     Group(tr("llm_prompt_group", "提示词")) {
+                        if (enabledLyricsStylePlugins.isNotEmpty()) {
+                            val presetItems = listOf(tr("workshop_preset_none", "不使用工坊预设")) +
+                                enabledLyricsStylePlugins.map { stripParentheticalSuffix(it.manifest.localizedName(I18n.language)) }
+                            val selectedPresetIndex = enabledLyricsStylePlugins
+                                .indexOfFirst { it.manifest.id == workshopState.selectedLyricsPluginId }
+                                .let { if (it >= 0) it + 1 else 0 }
+                            GlassDropdownPreference(
+                                title = tr("workshop_lyrics_style_preset", "工坊译词风格预设"),
+                                items = presetItems,
+                                selectedIndex = selectedPresetIndex,
+                                backdrop = backdrop,
+                            ) { index ->
+                                if (index == 0) {
+                                    workshopStore.selectLyricsPlugin(null, restoreSnapshot = true)
+                                } else {
+                                    val plugin = enabledLyricsStylePlugins.getOrNull(index - 1) ?: return@GlassDropdownPreference
+                                    workshopStore.selectLyricsPlugin(plugin.manifest.id)
+                                }
+                            }
+                        }
                         Preference(
                             title = tr("llm_custom_style_prompt", "自定义风格提示词"),
                             summary = state.customStylePrompt.trim().takeIf { it.isNotEmpty() }
@@ -776,6 +806,7 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
 
         onDismissRequest = { stylePromptDialogOpen = false },
         onConfirm = {
+            workshopStore.selectLyricsPlugin(null, restoreSnapshot = false)
             store.update { it.copy(customStylePrompt = stylePromptDraft.trim()) }
             stylePromptDialogOpen = false
         },

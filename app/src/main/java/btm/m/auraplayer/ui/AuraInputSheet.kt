@@ -6,8 +6,8 @@ package btm.m.auraplayer.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +45,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
@@ -54,12 +59,19 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import btm.m.auraplayer.ui.navigation.MAX_NAVIGATION_MATERIAL_BLUR
+import btm.m.auraplayer.ui.navigation.MAX_NAVIGATION_MATERIAL_OPACITY
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.effects.vibrancy
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.layout.DialogDefaults
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -76,14 +88,17 @@ import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.effect.glass.overlayBackdropSource
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListColors
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.navigation.MochiNavDefaults
+import ui.feice.mochi.navigation.LocalMochiNavSurface
 import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiNavigator
+import ui.feice.mochi.navigation.MochiScreenCorners
 import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.theme.MochiColorScheme
 import ui.feice.mochi.theme.MochiDefaults
@@ -93,6 +108,7 @@ import ui.feice.mochi.theme.LocalTextStyle
 import ui.feice.mochi.theme.MochiTheme
 
 internal val LocalAuraSheetBackground = staticCompositionLocalOf { Color.Unspecified }
+private val LocalAuraSheetSolidFraction = staticCompositionLocalOf<() -> Float> { { 1f } }
 internal val LocalAuraSheetBottomInset = staticCompositionLocalOf { 0.dp }
 private const val AuraSheetRootRoute = "aura.sheet.root"
 private const val AuraSheetMenuRoute = "aura.sheet.menu"
@@ -303,6 +319,7 @@ internal fun AuraMochiSheet(
     navigator: MochiNavigator? = null,
     expandForChild: Boolean = false,
     expandedOnly: Boolean = false,
+    extendContentBehindNavigationBar: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val startsExpanded = initiallyExpanded || expandedOnly
@@ -334,6 +351,15 @@ internal fun AuraMochiSheet(
     }
 
     val contentDensity = LocalDensity.current
+    val backdrop = if (!expandedOnly && LocalAdvancedMaterialEnabled.current && isRuntimeShaderSupported()) {
+        overlayBackdropSource()?.layer ?: LocalDialogBackdrop.current ?: LocalToolbarBackdrop.current
+    } else null
+    val solidFraction: () -> Float = remember(sheet, backdrop, startsExpanded) {
+        {
+            if (backdrop == null || (startsExpanded && sheet.top.value.isNaN())) 1f
+            else sheet.largeness.coerceIn(0f, 1f)
+        }
+    }
     AuraMochiTheme {
         val colors = MochiTheme.colorScheme
         val defaultBackground = MochiDefaults.sheetBackground()
@@ -364,7 +390,7 @@ internal fun AuraMochiSheet(
         }
         MochiSheet(
             state = sheet,
-            color = background,
+            color = if (backdrop == null) background else Color.Transparent,
             hideNavigationBar = false,
             navigator = navigator,
             onDismiss = {
@@ -388,16 +414,20 @@ internal fun AuraMochiSheet(
                     sheet.largeness > .5f || (startsExpanded && sheet.isVisible && sheet.top.value.isNaN())
                 }
             }
-            val bottomInsetDp = if (immersiveBottom) {
+            val bottomInsetDp = if (extendContentBehindNavigationBar && immersiveBottom) {
                 with(contentDensity) { reclaimableNavPx.toDp() }
             } else {
                 0.dp
             }
             // Mochi 0.3.0 applies bottom navigation bar padding to its inner Column even in Large detent;
             // reclaim that bottom band when expanded so scrollable content extends behind the nav bar.
-            Column(
+            Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->
+                        if (!extendContentBehindNavigationBar) {
+                            val placeable = measurable.measure(constraints)
+                            return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
                         val navPx = navInsets.getBottom(this)
                         val imePx = imeInsets.getBottom(this)
                         val reclaimable = (navPx - imePx).coerceAtLeast(0)
@@ -424,17 +454,98 @@ internal fun AuraMochiSheet(
                     }
                     .fillMaxSize(),
             ) {
+                if (backdrop != null) {
+                    val surface = checkNotNull(LocalMochiNavSurface.current)
+                    AuraSheetMaterial(
+                        backdrop = backdrop,
+                        background = background,
+                        surfaceHeight = surface.height,
+                        corners = surface.corners,
+                        solidFraction = solidFraction,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
                 // Mochi hosts the panel in a separate ComposeView with its own density.
                 CompositionLocalProvider(
                     LocalDensity provides contentDensity,
                     LocalAuraSheetBackground provides background,
+                    LocalAuraSheetSolidFraction provides solidFraction,
                     LocalAuraSheetBottomInset provides bottomInsetDp,
                 ) {
-                    content()
+                    Column(Modifier.fillMaxSize(), content = content)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AuraSheetMaterial(
+    backdrop: Backdrop,
+    background: Color,
+    surfaceHeight: () -> Int,
+    corners: () -> MochiScreenCorners,
+    solidFraction: () -> Float,
+    modifier: Modifier,
+) {
+    val global = globalMaterialParameters()
+    val material = global.copy(
+        blur = (global.blur + 30).coerceAtMost(MAX_NAVIGATION_MATERIAL_BLUR),
+        opacity = (global.opacity + 25).coerceAtMost(MAX_NAVIGATION_MATERIAL_OPACITY),
+    )
+    val shape = remember(corners) {
+        fun corner(radius: MochiScreenCorners.() -> Float): CornerSize = object : CornerSize {
+            override fun toPx(shapeSize: Size, density: Density): Float = corners().radius()
+        }
+        AbsoluteRoundedCornerShape(
+            corner { topLeft }, corner { topRight }, corner { bottomRight }, corner { bottomLeft },
+        )
+    }
+    val glass = if (usesHyperGlass()) {
+        Modifier.hyperGlassSurface(
+            backdrop, shape, material = GlassPopupDefaults.material(),
+            stroke = null, shadow = null, fill = background, parameters = material,
+        )
+    } else {
+        Modifier.drawLiquidGlassBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            thick = true,
+            shadow = null,
+            effects = {
+                vibrancy()
+                materialBlur(14.dp.toPx(), it)
+                materialLens(12.dp.toPx(), 16.dp.toPx(), it, chromaticAberration = true)
+            },
+            parameters = material,
+        )
+    }
+    val tint = background.copy(alpha = material.alpha(background.alpha * .38f))
+    Box(
+        modifier
+            .layout { measurable, constraints ->
+                // Match the visible shell, including the portion beyond the content's safe insets.
+                val height = surfaceHeight()
+                val panel = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(constraints.maxWidth, constraints.maxHeight) { panel.place(0, 0) }
+            }
+            .drawWithContent {
+                val solid = solidFraction()
+                if (solid < 1f && size.minDimension > 0f) {
+                    drawContent()
+                    drawRect(tint)
+                }
+                if (solid > 0f) drawRect(background, alpha = solid)
+            }
+            .then(glass),
+    )
+}
+
+@Composable
+internal fun Modifier.auraSheetPageBackground(): Modifier {
+    val color = LocalAuraSheetBackground.current
+    val solidFraction = LocalAuraSheetSolidFraction.current
+    return drawBehind { drawRect(color, alpha = solidFraction()) }
 }
 
 @Composable
@@ -633,7 +744,7 @@ private fun MochiSheetSubpage(
     onBack: () -> Unit,
 ) {
     AuraMochiSheetScaffold(
-        modifier = Modifier.fillMaxSize().background(LocalAuraSheetBackground.current),
+        modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         header = {

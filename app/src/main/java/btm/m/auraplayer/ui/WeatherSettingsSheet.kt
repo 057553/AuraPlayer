@@ -1,6 +1,5 @@
 package btm.m.auraplayer.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -170,7 +169,7 @@ internal fun WeatherSettingsSheet(
             val editingRule = !manual && (page == Styles || page == Rules)
             val previewStyle = if (editingRule) draft.effect(period, sky) else style
             AuraMochiSheetScaffold(
-                modifier = Modifier.fillMaxSize().background(surface),
+                modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 header = {

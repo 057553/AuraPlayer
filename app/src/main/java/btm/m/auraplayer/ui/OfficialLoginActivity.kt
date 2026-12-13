@@ -17,6 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,12 +46,21 @@ import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.data.QqSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarGroup
 import ui.feice.mochi.basic.MochiBarGroupItem
+import ui.feice.mochi.basic.MochiButtonDefaults
+import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.theme.MochiTheme
 
 /** Hosts the official login sheet and returns the provider's session to the caller. */
 class OfficialLoginActivity : ComponentActivity() {
@@ -60,8 +70,11 @@ class OfficialLoginActivity : ComponentActivity() {
         const val EXTRA_PROVIDER = "provider"
         private const val LOGIN_URL = "https://music.163.com/login"
         private const val QQ_LOGIN_URL = "https://y.qq.com/n/ryqq/profile"
+        private const val QISHUI_LOGIN_URL = "https://www.douyin.com/"
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private const val MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private val DESKTOP_HEADERS = mapOf(
             "Sec-CH-UA" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
             "Sec-CH-UA-Mobile" to "?0",
@@ -119,6 +132,7 @@ class OfficialLoginActivity : ComponentActivity() {
             })();
         """
         private val SESSION_COOKIE_KEYS = setOf("MUSIC_U", "__csrf", "MUSIC_A", "NMTID")
+        private val QISHUI_SESSION_KEYS = setOf("sessionid", "sessionid_ss", "sid_tt")
 
         fun createIntent(context: Context, clearCookies: Boolean, provider: String = "netease"): Intent =
             Intent(context, OfficialLoginActivity::class.java)
@@ -129,6 +143,8 @@ class OfficialLoginActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var submitted = false
     private var isQq = false
+    private var isQishui = false
+    private var desktopMode by mutableStateOf(true)
     private var showSheet by mutableStateOf(true)
     private var failed by mutableStateOf(false)
     private var canGoBack by mutableStateOf(false)
@@ -138,7 +154,10 @@ class OfficialLoginActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        isQq = intent.getStringExtra(EXTRA_PROVIDER) == "qq"
+        val provider = intent.getStringExtra(EXTRA_PROVIDER).orEmpty()
+        isQq = provider == "qq"
+        isQishui = provider == "qishui"
+        desktopMode = !isQishui
         val app = application as AuraApplication
 
         setContent {
@@ -177,69 +196,185 @@ class OfficialLoginActivity : ComponentActivity() {
 
     @Composable
     private fun LoginSheetContent() {
+        val bottomToolbarPadding = LocalAuraSheetBottomInset.current + 12.dp
         Column(
             Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(bottom = LocalAuraSheetBottomInset.current),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
             AuraMochiSheetHeader(
-                title = if (isQq) tr("qq_official_login", "QQ音乐官方登录") else tr("official_login", "网易云音乐官方登录"),
+                title = when {
+                    isQishui -> tr("qishui_official_login", "汽水音乐官方登录")
+                    isQq -> tr("qq_official_login", "QQ音乐官方登录")
+                    else -> tr("official_login", "网易云音乐官方登录")
+                },
                 onClose = { showSheet = false },
                 onConfirm = null,
             )
-            AndroidView(
-                factory = ::createWebView,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                onReset = null,
-                onRelease = { view ->
-                    webView = null
-                    view.stopLoading()
-                    view.destroy()
-                },
-            )
-            if (failed) {
+            val mochiColors = MochiTheme.colorScheme
+            val sheetSurface = mochiColors.surface
+            // Never attach layerBackdrop directly to AndroidView(WebView): recording a hardware WebView
+            // Vulkan/GL functor into an offscreen GraphicsLayer causes continuous webpage flickering.
+            val toolbarBackdrop = rememberLayerBackdrop { drawRect(sheetSurface); drawContent() }
+            val activeBackdrop = toolbarBackdrop.takeIf { LocalAdvancedMaterialEnabled.current && isRuntimeShaderSupported() }
+            val barColors = MochiButtonDefaults.barColors()
+            val buttonFill = if (mochiColors.isDark) {
+                mochiColors.surfaceContainerHigh
+            } else {
+                lerp(mochiColors.surfaceContainerLowest, mochiColors.onSurface, .035f)
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.matchParentSize().layerBackdrop(toolbarBackdrop))
+                AndroidView(
+                    factory = ::createWebView,
+                    modifier = Modifier.fillMaxSize(),
+                    onReset = null,
+                    onRelease = { view ->
+                        webView = null
+                        view.stopLoading()
+                        view.destroy()
+                    },
+                )
+                if (failed) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = tr("official_page_failed", "登录页加载失败，请检查网络后重试"),
+                            style = MiuixTheme.textStyles.body2,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MochiBarButton(text = tr("retry", "重试"), onClick = {
+                            failed = false
+                            webView?.reload()
+                        })
+                    }
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = bottomToolbarPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = tr("official_page_failed", "登录页加载失败，请检查网络后重试"),
-                        style = MiuixTheme.textStyles.body2,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MochiBarButton(text = tr("retry", "重试"), onClick = {
-                        failed = false
-                        webView?.reload()
-                    })
-                }
-            }
-            MochiBarGroup(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                MochiBarGroupItem(
-                    onClick = { webView?.takeIf { it.canGoBack() }?.goBack() },
-                    enabled = canGoBack,
-                ) {
-                    MochiIonicon(
-                        "chevron-back",
-                        size = 20.dp,
-                        contentDescription = tr("official_web_back", "上一页"),
-                        optical = false,
-                    )
-                }
-                MochiBarGroupItem(
-                    onClick = { webView?.takeIf { it.canGoForward() }?.goForward() },
-                    enabled = canGoForward,
-                ) {
-                    MochiIonicon(
-                        "chevron-forward",
-                        size = 20.dp,
-                        contentDescription = tr("official_web_forward", "下一页"),
-                        optical = false,
-                    )
+                    MochiBarGroup(
+                        colors = barColors.copy(
+                            container = Color.Transparent,
+                            outline = Color.Transparent,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.toolbarSurface(activeBackdrop, buttonFill),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MochiBarGroupItem(
+                                onClick = { webView?.takeIf { it.canGoBack() }?.goBack() },
+                                enabled = canGoBack,
+                            ) {
+                                MochiIonicon(
+                                    "chevron-back",
+                                    size = 20.dp,
+                                    contentDescription = tr("official_web_back", "上一页"),
+                                    optical = false,
+                                )
+                            }
+                            MochiBarGroupItem(
+                                onClick = { webView?.takeIf { it.canGoForward() }?.goForward() },
+                                enabled = canGoForward,
+                            ) {
+                                MochiIonicon(
+                                    "chevron-forward",
+                                    size = 20.dp,
+                                    contentDescription = tr("official_web_forward", "下一页"),
+                                    optical = false,
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MochiIconButton(
+                            onClick = {
+                                failed = false
+                                webView?.reload()
+                            },
+                            size = MochiButtonDefaults.BarItemSize,
+                            colors = barColors.copy(container = Color.Transparent),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(MochiButtonDefaults.BarItemSize)
+                                    .toolbarSurface(activeBackdrop, buttonFill),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                MochiIonicon(
+                                    "refresh",
+                                    size = 20.dp,
+                                    contentDescription = tr("refresh", "刷新"),
+                                    optical = false,
+                                )
+                            }
+                        }
+                        MochiIconButton(
+                            onClick = { toggleDesktopMode() },
+                            size = MochiButtonDefaults.BarItemSize,
+                            colors = barColors.copy(container = Color.Transparent),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(MochiButtonDefaults.BarItemSize)
+                                    .toolbarSurface(activeBackdrop, buttonFill),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                MochiIonicon(
+                                    if (desktopMode) "phone-portrait" else "laptop",
+                                    size = 20.dp,
+                                    contentDescription = if (desktopMode) {
+                                        tr("official_web_switch_mobile", "切换为移动端网页")
+                                    } else {
+                                        tr("official_web_switch_desktop", "切换为桌面端网页")
+                                    },
+                                    optical = false,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private fun toggleDesktopMode() {
+        val nextDesktop = !desktopMode
+        desktopMode = nextDesktop
+        val view = webView ?: return
+        applyViewportMode(view, nextDesktop)
+        val current = view.url.orEmpty().ifBlank { defaultLoginUrl() }
+        if (nextDesktop) {
+            view.loadUrl(current, DESKTOP_HEADERS)
+        } else {
+            view.loadUrl(current)
+        }
+    }
+
+    private fun applyViewportMode(view: WebView, desktop: Boolean) {
+        view.settings.userAgentString = if (desktop) DESKTOP_UA else MOBILE_UA
+        view.settings.useWideViewPort = desktop
+        view.settings.loadWithOverviewMode = desktop
+    }
+
+    private fun defaultLoginUrl(): String = when {
+        isQishui -> QISHUI_LOGIN_URL
+        isQq -> QQ_LOGIN_URL
+        else -> LOGIN_URL
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -249,10 +384,8 @@ class OfficialLoginActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            settings.userAgentString = DESKTOP_UA
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.mixedContentMode = if (isQishui) WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE else WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            applyViewportMode(this, desktopMode)
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
@@ -266,36 +399,40 @@ class OfficialLoginActivity : ComponentActivity() {
             }
             val cookieManager = CookieManager.getInstance()
             cookieManager.setAcceptCookie(true)
-            cookieManager.setAcceptThirdPartyCookies(this, isQq)
+            cookieManager.setAcceptThirdPartyCookies(this, isQq || isQishui)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url
                     if (url.scheme != "https") return true
                     val host = url.host.orEmpty()
                     val path = url.path.orEmpty()
-                    if (isQq && request.isForMainFrame &&
+                    if (desktopMode && isQq && request.isForMainFrame &&
                         (host == "i.y.qq.com" || (host == "y.qq.com" && (path.startsWith("/m/") || path.startsWith("/n2/m/"))))
                     ) {
                         view.loadUrl(QQ_LOGIN_URL, DESKTOP_HEADERS)
                         return true
                     }
-                    if (!isQq && request.isForMainFrame &&
+                    if (desktopMode && !isQq && !isQishui && request.isForMainFrame &&
                         ((host == "music.163.com" && (path == "/m" || path.startsWith("/m/"))) || host == "y.music.163.com")
                     ) {
                         view.loadUrl(LOGIN_URL, DESKTOP_HEADERS)
                         return true
                     }
-                    val allowed = if (isQq) {
-                        host == "qq.com" || host.endsWith(".qq.com") || host == "open.weixin.qq.com"
-                    } else {
-                        host == "music.163.com" || host.endsWith(".163.com")
+                    val allowed = when {
+                        isQishui -> host == "douyin.com" || host.endsWith(".douyin.com") ||
+                            host == "qishui.com" || host.endsWith(".qishui.com") ||
+                            host == "bytedance.com" || host.endsWith(".bytedance.com") ||
+                            host == "snssdk.com" || host.endsWith(".snssdk.com") ||
+                            host == "toutiao.com" || host.endsWith(".toutiao.com")
+                        isQq -> host == "qq.com" || host.endsWith(".qq.com") || host == "open.weixin.qq.com"
+                        else -> host == "music.163.com" || host.endsWith(".163.com")
                     }
                     return !allowed
                 }
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     failed = false
-                    view.evaluateJavascript(FORCE_DESKTOP_JS, null)
+                    if (desktopMode) view.evaluateJavascript(FORCE_DESKTOP_JS, null)
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -308,25 +445,28 @@ class OfficialLoginActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     updateHistory(view)
-                    view.evaluateJavascript(FORCE_DESKTOP_JS, null)
+                    if (desktopMode) view.evaluateJavascript(FORCE_DESKTOP_JS, null)
                     checkLoginCookie()
                 }
             }
         }
         webView = view
 
-        val loginUrl = if (isQq) QQ_LOGIN_URL else LOGIN_URL
+        val loginUrl = defaultLoginUrl()
         val clearCookies = intent.getBooleanExtra(EXTRA_CLEAR_COOKIES, false)
+        fun startLoad() {
+            if (desktopMode) view.loadUrl(loginUrl, DESKTOP_HEADERS) else view.loadUrl(loginUrl)
+        }
         if (clearCookies) {
             CookieManager.getInstance().removeAllCookies {
                 mainHandler.post {
                     if (showSheet && webView === view && !isFinishing && !isDestroyed) {
-                        view.loadUrl(loginUrl, DESKTOP_HEADERS)
+                        startLoad()
                     }
                 }
             }
         } else {
-            view.loadUrl(loginUrl, DESKTOP_HEADERS)
+            startLoad()
         }
         return view
     }
@@ -339,6 +479,22 @@ class OfficialLoginActivity : ComponentActivity() {
     private fun checkLoginCookie() {
         if (submitted || !showSheet) return
         val currentUrl = webView?.url ?: return
+        if (isQishui) {
+            val cm = CookieManager.getInstance()
+            val merged = LinkedHashMap<String, String>()
+            for (origin in listOf("https://www.douyin.com", "https://qishui.douyin.com", "https://api.qishui.com")) {
+                cm.getCookie(origin).orEmpty().split(';').forEach { part ->
+                    val k = part.substringBefore('=').trim()
+                    val v = part.substringAfter('=', "").trim()
+                    if (k.isNotEmpty() && v.isNotEmpty()) merged[k] = v
+                }
+            }
+            if (merged.keys.any { it in QISHUI_SESSION_KEYS }) {
+                cm.flush()
+                completeLogin(merged.entries.joinToString("; ") { "${it.key}=${it.value}" })
+            }
+            return
+        }
         if (isQq) {
             // Let the OAuth redirect finish writing the music session before returning to the app.
             val page = android.net.Uri.parse(currentUrl)

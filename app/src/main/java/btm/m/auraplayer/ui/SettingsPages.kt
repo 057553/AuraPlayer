@@ -3,6 +3,7 @@ package btm.m.auraplayer.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -38,11 +39,11 @@ import btm.m.auraplayer.data.CloudAccount
 import btm.m.auraplayer.data.HomeBannerTarget
 import btm.m.auraplayer.data.LibraryFilter
 import btm.m.auraplayer.data.NAVIGATION_OFFSET_DP_RANGE
-import btm.m.auraplayer.data.AppGlassMaterial
-import btm.m.auraplayer.data.LiquidGlassVersion
 import btm.m.auraplayer.data.SettingsIconFamily
 import btm.m.auraplayer.data.SettingsIconStyle
+import btm.m.auraplayer.data.WorkshopCategory
 import btm.m.auraplayer.data.homeContentSources
+import btm.m.auraplayer.data.stripParentheticalSuffix
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
 import btm.m.auraplayer.ui.navigation.NavigationStyle
 import top.yukonga.miuix.kmp.basic.*
@@ -277,6 +278,10 @@ fun SettingsPage(
                     title = tr("cutout_ring", "挖孔光环"),
                     startAction = iconSlot(MiuixIcons.Symbol.Camera1.toImageVector(), hyperYellow, "disc"),
                 ) { open("cutout_ring") }
+                Preference(
+                    title = tr("aura_workshop", "Aura 工坊"),
+                    startAction = iconSlot(null, hyperPurple, "extension-puzzle"),
+                ) { open("aura_workshop") }
                 if (rearScreenSupported) {
                     Preference(
                         title = tr("rear_screen", "背屏"),
@@ -379,8 +384,6 @@ private fun SettingsEntryIcon(
 internal fun InlineSettingControl(key: InlineSettingKey, model: AuraViewModel) {
     val value = model.settings.value
     val highlightId = when (key) {
-        InlineSettingKey.APP_GLASS_MATERIAL -> "app_glass_material"
-        InlineSettingKey.LIQUID_GLASS_VERSION -> "liquid_glass_version"
         InlineSettingKey.SETTINGS_ICON_FAMILY -> "settings_icon_family"
         InlineSettingKey.SETTINGS_ICON_STYLE -> "settings_icon_style"
         InlineSettingKey.NAVIGATION_STYLE -> "navigation_style"
@@ -395,22 +398,6 @@ internal fun InlineSettingControl(key: InlineSettingKey, model: AuraViewModel) {
     }
     SettingsHighlightItem(highlightId) {
         when (key) {
-            InlineSettingKey.APP_GLASS_MATERIAL -> {
-                GlassDropdownPreference(
-                    tr("app_glass_material", "材质"),
-                    AppGlassMaterial.entries.map { it.label() },
-                    value.appGlassMaterial.ordinal,
-                    backdrop = LocalToolbarBackdrop.current,
-                ) { index -> model.updateSettings { it.copy(appGlassMaterial = AppGlassMaterial.entries[index]) } }
-            }
-            InlineSettingKey.LIQUID_GLASS_VERSION -> {
-                GlassDropdownPreference(
-                    tr("liquid_glass_version", "Liquid Glass 版本"),
-                    LiquidGlassVersion.entries.map { it.number.toString() },
-                    value.liquidGlassVersion.ordinal,
-                    backdrop = LocalToolbarBackdrop.current,
-                ) { index -> model.updateSettings { it.copy(liquidGlassVersion = LiquidGlassVersion.entries[index]) } }
-            }
             InlineSettingKey.SETTINGS_ICON_FAMILY -> {
                 GlassDropdownPreference(
                     tr("settings_icon_family", "设置首页图标风格"),
@@ -536,20 +523,46 @@ internal fun InlineSettingControl(key: InlineSettingKey, model: AuraViewModel) {
 @Composable
 internal fun AppLanguagePreference(model: AuraViewModel) {
     val currentLanguage = model.settings.value.language
-    val languages = listOf(
+    val workshopStore = model.app.workshop
+    val workshopState by workshopStore.state.collectAsState()
+    val enabledLanguagePlugins = remember(workshopState.installed) {
+        workshopState.installed.filter { it.enabled && it.manifest.category == WorkshopCategory.LANGUAGE }
+    }
+    val selectedPluginId = workshopState.selectedLanguagePluginId
+    val builtInLanguages = listOf(
         "zh" to tr("chinese", "简体中文"),
         "en" to tr("english", "English"),
         "ja" to tr("japanese", "日本語"),
     )
+    val items = buildList {
+        builtInLanguages.forEach { add(it.second) }
+        enabledLanguagePlugins.forEach { plugin ->
+            add(stripParentheticalSuffix(plugin.manifest.localizedName(I18n.language)))
+        }
+    }
+    val selectedIndex = if (selectedPluginId != null) {
+        val pluginIndex = enabledLanguagePlugins.indexOfFirst { it.manifest.id == selectedPluginId }
+        if (pluginIndex >= 0) builtInLanguages.size + pluginIndex else {
+            builtInLanguages.indexOfFirst { it.first == currentLanguage }.coerceAtLeast(0)
+        }
+    } else {
+        builtInLanguages.indexOfFirst { it.first == currentLanguage }.coerceAtLeast(0)
+    }
     GlassDropdownPreference(
-        title = tr("select_language", "选择语言"),
-        items = languages.map { it.second },
-        selectedIndex = languages.indexOfFirst { it.first == currentLanguage }.coerceAtLeast(0),
+        title = tr("select_language", "语言"),
+        items = items,
+        selectedIndex = selectedIndex,
         backdrop = LocalToolbarBackdrop.current,
     ) { index ->
-        val language = languages[index].first
-        model.updateSettings { it.copy(language = language) }
-        I18n.language = model.settings.value.language
+        if (index < builtInLanguages.size) {
+            val language = builtInLanguages[index].first
+            workshopStore.selectLanguagePlugin(null)
+            model.updateSettings { it.copy(language = language) }
+            I18n.language = model.settings.value.language
+        } else {
+            val plugin = enabledLanguagePlugins.getOrNull(index - builtInLanguages.size) ?: return@GlassDropdownPreference
+            workshopStore.selectLanguagePlugin(plugin.manifest.id)
+        }
     }
 }
 
@@ -848,11 +861,150 @@ fun CloudSettingsPage(
     val context = LocalContext.current
     val neteaseState = rememberNeteaseCloudSectionState(model)
     val qqState = rememberQqCloudSectionState(model)
+    val workshopStore = model.app.workshop
+    val workshopState by workshopStore.state.collectAsState()
+    val lang = I18n.language
+    val enabledWorkshopSources = remember(workshopState.installed) {
+        workshopState.installed.filter {
+            it.enabled && it.manifest.category == btm.m.auraplayer.data.WorkshopCategory.SOURCE && it.manifest.sourcePayload != null
+        }
+    }
+    var activeSourceSheet by remember { mutableStateOf<btm.m.auraplayer.data.InstalledWorkshopPlugin?>(null) }
+
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (selectedTab) {
             0 -> cloudGeneralItems(model)
             1 -> neteaseCloudItems(model, context, neteaseState, open, includeCachePreference = false)
             2 -> qqCloudItems(model, context, qqState, open)
+            else -> {
+                val plugin = enabledWorkshopSources.getOrNull(selectedTab - 3)
+                if (plugin != null) {
+                    val src = plugin.manifest.sourcePayload
+                    val isQishui = src?.protocol == btm.m.auraplayer.data.WorkshopSourceProtocol.QISHUI_BUILTIN
+                    val creds = workshopStore.getSourceCredentials(plugin.manifest.id)
+                    val loggedIn = creds.cookie.isNotBlank()
+                    val modeSummary = when {
+                        creds.baseUrl.isNotBlank() -> creds.baseUrl
+                        src?.supportsBuiltinApi == true && loggedIn ->
+                            tr("workshop_qishui_logged_in_sub", "已直连官方接口（账号：%s）").format(creds.accountName.ifBlank { "汽水音乐用户" })
+                        src?.supportsBuiltinApi == true -> tr("workshop_qishui_direct_sub", "默认直连官方接口，无需配置服务器地址")
+                        else -> tr("workshop_source_not_configured", "尚未配置服务器地址")
+                    }
+                    if (isQishui) {
+                        item(key = "workshop_cloud_account_${plugin.manifest.id}") {
+                            Group(tr("account", "账号")) {
+                                Preference(
+                                    title = if (loggedIn) {
+                                        creds.accountName.ifBlank { tr("workshop_qishui_user", "汽水音乐用户") }
+                                    } else {
+                                        tr("qishui_official_login", "汽水音乐官方登录")
+                                    },
+                                    summary = if (loggedIn) {
+                                        if (creds.accountId.isNotBlank()) "UID ${creds.accountId}" else tr("workshop_qishui_logged_in", "已登录")
+                                    } else {
+                                        tr("workshop_web_login_sub", "支持手机号验证码、抖音授权与扫码，登录成功自动同步")
+                                    },
+                                ) { activeSourceSheet = plugin }
+                            }
+                        }
+                    }
+                    item(key = "workshop_cloud_src_main_${plugin.manifest.id}") {
+                        val workshopTargetKey = "workshop:${plugin.manifest.id}"
+                        val settingsVal = model.settings.value
+                        Group(plugin.manifest.localizedName(lang)) {
+                            SwitchPreference(
+                                title = tr("workshop_enable_plugin", "启用插件"),
+                                summary = plugin.manifest.localizedSummary(lang),
+                                checked = plugin.enabled,
+                                onCheckedChange = { workshopStore.setPluginEnabled(plugin.manifest.id, it) },
+                            )
+                            SwitchPreference(
+                                title = tr("home_content", "首页内容"),
+                                summary = if (settingsVal.homeContent == workshopTargetKey) {
+                                    tr("workshop_set_as_home_on", "当前已接管首页（包含横幅、排序、日推、单曲、歌单与榜单）")
+                                } else {
+                                    tr("workshop_set_as_home_off", "开启后将首页内容切换为此音源")
+                                },
+                                checked = settingsVal.homeContent == workshopTargetKey,
+                                onCheckedChange = { checked ->
+                                    model.updateSettings {
+                                        it.copy(homeContent = if (checked) workshopTargetKey else "local")
+                                    }
+                                },
+                            )
+                            SwitchPreference(
+                                title = tr("cloud_source", "云端内容显示"),
+                                summary = if (settingsVal.cloudSource == workshopTargetKey) {
+                                    tr("workshop_set_as_cloud_on", "当前云端页仅显示此音源")
+                                } else {
+                                    tr("workshop_set_as_cloud_off", "开启后将云端页面切换为此音源")
+                                },
+                                checked = settingsVal.cloudSource == workshopTargetKey,
+                                onCheckedChange = { checked ->
+                                    model.updateSettings {
+                                        it.copy(cloudSource = if (checked) workshopTargetKey else "all")
+                                    }
+                                },
+                            )
+                            Preference(
+                                title = tr("workshop_configure_and_browse_source", "配置与浏览音源"),
+                                summary = modeSummary,
+                            ) { activeSourceSheet = plugin }
+                        }
+                    }
+                    item(key = "workshop_cloud_banner_${plugin.manifest.id}") {
+                        Group(tr("home_banner_settings", "首页横幅")) {
+                            HomeBannerSettings(model, HomeBannerTarget.NETEASE)
+                        }
+                    }
+                    item(key = "workshop_cloud_home_order_${plugin.manifest.id}") {
+                        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
+                            Preference(tr("home_section_order", "首页排序")) { open("home_order:netease") }
+                        }
+                    }
+                    item(key = "workshop_cloud_plugin_info_${plugin.manifest.id}") {
+                        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
+                            Preference(
+                                title = tr("aura_workshop", "Aura 工坊"),
+                                summary = "v${plugin.manifest.version} · ${plugin.manifest.author}",
+                            ) { open("aura_workshop") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AuraMochiSheet(
+        show = activeSourceSheet != null,
+        onDismissRequest = { activeSourceSheet = null },
+        initiallyExpanded = true,
+    ) {
+        activeSourceSheet?.let { plugin ->
+            WorkshopSourceExplorerSheetContent(
+                plugin = plugin,
+                lang = lang,
+                initialCreds = workshopStore.getSourceCredentials(plugin.manifest.id),
+                onSaveCreds = { creds ->
+                    workshopStore.saveSourceCredentials(plugin.manifest.id, creds)
+                    Toast.makeText(context, tr("workshop_source_saved", "已保存音源配置"), Toast.LENGTH_SHORT).show()
+                },
+                onPlayTracks = { tracks, idx ->
+                    val songs = tracks.map { it.toSong(plugin.manifest.id) }
+                    model.play(songs, start = idx)
+                },
+                onEnqueueAll = { tracks ->
+                    val songs = tracks.map { it.toSong(plugin.manifest.id) }
+                    if (model.enqueueAll(songs)) {
+                        Toast.makeText(
+                            context,
+                            tr("added_to_queue_count", "已添加 %d 首歌曲到播放队列").format(songs.size),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                onClose = { activeSourceSheet = null },
+            )
         }
     }
 }
@@ -860,11 +1012,23 @@ fun CloudSettingsPage(
 private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
     item(key = "cloud_general_display") {
         val value = model.settings.value
+        val wsState by model.app.workshop.state.collectAsState()
+        val lang = I18n.language
+        val enabledWorkshopSources = remember(wsState.installed) {
+            wsState.installed.filter {
+                it.enabled && it.manifest.category == btm.m.auraplayer.data.WorkshopCategory.SOURCE && it.manifest.sourcePayload != null
+            }
+        }
         Group(tr("cloud_general_display", "内容与显示")) {
-            val cloudSources = listOf("netease", "qq", "all")
+            val cloudSources = listOf("netease", "qq", "all") + enabledWorkshopSources.map { "workshop:${it.manifest.id}" }
+            val cloudSourceLabels = listOf(
+                tr("netease", "网易云音乐"),
+                tr("qq_music", "QQ音乐"),
+                tr("cloud_source_all", "全部显示"),
+            ) + enabledWorkshopSources.map { it.manifest.localizedName(lang) }
             GlassDropdownPreference(
                 tr("cloud_source", "云端内容显示"),
-                listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐"), tr("cloud_source_all", "全部显示")),
+                cloudSourceLabels,
                 cloudSources.indexOf(value.cloudSource).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
             ) { index ->
@@ -879,13 +1043,19 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
             ) { index ->
                 model.updateSettings { it.copy(cloudSearchSource = searchSources[index]) }
             }
+            val dynamicHomeSources = homeContentSources + enabledWorkshopSources.map { "workshop:${it.manifest.id}" }
+            val dynamicHomeLabels = listOf(
+                tr("home_content_local", "本地"),
+                tr("netease", "网易云音乐"),
+                tr("qq_music", "QQ音乐"),
+            ) + enabledWorkshopSources.map { it.manifest.localizedName(lang) }
             GlassDropdownPreference(
                 tr("home_content", "首页内容"),
-                listOf(tr("home_content_local", "本地"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
-                homeContentSources.indexOf(value.homeContent).coerceAtLeast(0),
+                dynamicHomeLabels,
+                dynamicHomeSources.indexOf(value.homeContent).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
             ) { index ->
-                model.updateSettings { it.copy(homeContent = homeContentSources[index]) }
+                model.updateSettings { it.copy(homeContent = dynamicHomeSources[index]) }
             }
             SwitchPreference(
                 title = tr("cloud_show_vip_level", "显示账号 VIP 等级"),

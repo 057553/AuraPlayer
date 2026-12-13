@@ -5,8 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,9 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.R
@@ -50,6 +51,7 @@ import btm.m.auraplayer.data.DEFAULT_UI_SCALE_PERCENT
 import btm.m.auraplayer.data.DEFAULT_HDR_PEAK_GAIN
 import btm.m.auraplayer.data.HDR_PEAK_GAIN_RANGE
 import btm.m.auraplayer.data.LauncherIconMode
+import btm.m.auraplayer.data.LiquidGlassVersion
 import btm.m.auraplayer.data.UI_SCALE_PERCENT_HUNDREDTHS_RANGE
 import btm.m.auraplayer.data.UiScalePreset
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
@@ -62,8 +64,15 @@ import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.navigation.MochiNavDefaults
+import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.MochiNavigator
+import ui.feice.mochi.navigation.rememberMochiNavigator
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val MaterialPage = "material"
+private const val LiquidGlassVersionPage = "liquid-glass-version"
 
 @Composable
 fun AppearanceSettingsPage(
@@ -81,9 +90,23 @@ fun AppearanceSettingsPage(
         else -> systemDark
     }
     val listState = rememberLazyListState()
+    val materialTitle = tr("app_glass_material", "材质")
+    var showMaterialSheet by rememberSaveable { mutableStateOf(false) }
+    var materialSheetSession by rememberSaveable { mutableIntStateOf(0) }
+    val materialNavigator = key(materialSheetSession) { rememberMochiNavigator(MaterialPage) }
     var showLauncherIconModes by rememberSaveable { mutableStateOf(false) }
     var confirmHdr by rememberSaveable { mutableStateOf(false) }
     var confirmHdrCover by rememberSaveable { mutableStateOf(false) }
+    val highlightController = LocalSettingsHighlight.current
+    val versionRequest = highlightController?.current?.takeIf { it.targetId == "liquid_glass_version" }
+    LaunchedEffect(versionRequest?.nonce) {
+        if (versionRequest == null) return@LaunchedEffect
+        if (value.appGlassMaterial == AppGlassMaterial.GLASS) {
+            if (!materialNavigator.canPop) materialNavigator.push(LiquidGlassVersionPage)
+            showMaterialSheet = true
+        }
+        highlightController.consume(versionRequest.nonce)
+    }
     HandleSettingsHighlightScroll(listState) { targetId ->
         when (targetId) {
             "theme_mode" -> 0
@@ -107,17 +130,17 @@ fun AppearanceSettingsPage(
             SettingsHighlightItem("theme_mode") {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        ColorModePreviewTile(
+                        AppearancePreviewTile(
                             drawableRes = R.drawable.appearance_light_mode,
                             label = tr("light_mode", "浅色模式"),
                             selected = !isDarkSelected,
                             modifier = Modifier.weight(1f),
                             onClick = { model.updateSettings { it.copy(theme = "light") } },
                         )
-                        ColorModePreviewTile(
+                        AppearancePreviewTile(
                             drawableRes = R.drawable.appearance_dark_mode,
                             label = tr("dark_mode", "深色模式"),
                             selected = isDarkSelected,
@@ -148,9 +171,10 @@ fun AppearanceSettingsPage(
                 SettingsHighlightItem("theme") {
                     Preference(tr("theme_color", "主题与颜色")) { open("theme") }
                 }
-                InlineSettingControl(InlineSettingKey.APP_GLASS_MATERIAL, model)
-                if (value.appGlassMaterial == AppGlassMaterial.GLASS) {
-                    InlineSettingControl(InlineSettingKey.LIQUID_GLASS_VERSION, model)
+                SettingsHighlightItem("app_glass_material") {
+                    Preference(title = materialTitle, summary = value.appGlassMaterial.label()) {
+                        showMaterialSheet = true
+                    }
                 }
                 Preference(tr("global_material_title", "全局材质参数调整")) { open("global_material") }
                 SettingsHighlightItem("app_icon_color_mode") {
@@ -243,6 +267,17 @@ fun AppearanceSettingsPage(
             }
         }
     }
+    AppMaterialSheet(
+        show = showMaterialSheet,
+        title = materialTitle,
+        navigator = materialNavigator,
+        material = value.appGlassMaterial,
+        liquidVersion = value.liquidGlassVersion,
+        onDismiss = { showMaterialSheet = false },
+        onDismissFinished = { materialSheetSession++ },
+        onMaterialSelect = { next -> model.updateSettings { it.copy(appGlassMaterial = next) } },
+        onVersionSelect = { next -> model.updateSettings { it.copy(liquidGlassVersion = next) } },
+    )
     LauncherIconModeSheet(
         show = showLauncherIconModes,
         mode = value.launcherIconMode,
@@ -278,6 +313,138 @@ fun AppearanceSettingsPage(
             model.updateSettings { it.copy(hdrCoverArt = it.hdrHighlights) }
         },
     )
+}
+
+@Composable
+private fun AppMaterialSheet(
+    show: Boolean,
+    title: String,
+    navigator: MochiNavigator,
+    material: AppGlassMaterial,
+    liquidVersion: LiquidGlassVersion,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    onMaterialSelect: (AppGlassMaterial) -> Unit,
+    onVersionSelect: (LiquidGlassVersion) -> Unit,
+) {
+    AuraMochiSheet(
+        show = show,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+        navigator = navigator,
+        expandForChild = navigator.canPop,
+        extendContentBehindNavigationBar = false,
+    ) {
+        val versionTitle = tr("liquid_glass_version", "Liquid Glass 版本")
+        val surface = LocalAuraSheetBackground.current
+        MochiNavHost(
+            navigator = navigator,
+            modifier = Modifier.fillMaxSize(),
+            spec = MochiNavDefaults.spec(pushBackdrop = surface),
+            windowGlass = false,
+        ) { page ->
+            val versionPage = page == LiquidGlassVersionPage
+            AuraMochiSheetScaffold(
+                modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
+                contentPadding = PaddingValues(16.dp),
+                header = {
+                    AuraMochiSheetHeader(
+                        title = if (versionPage) versionTitle else title,
+                        onClose = onDismiss,
+                        onBack = if (versionPage) {
+                            { if (navigator.current == LiquidGlassVersionPage) navigator.pop() }
+                        } else null,
+                        onConfirm = null,
+                    )
+                },
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    if (versionPage) {
+                        LiquidGlassVersionPreviews(liquidVersion, onVersionSelect)
+                    } else {
+                        MaterialPreviews(material, liquidVersion, onMaterialSelect)
+                        if (material == AppGlassMaterial.GLASS) {
+                            AuraSheetListCard(animateHeight = false) {
+                                MochiSheetListRow(
+                                    title = versionTitle,
+                                    value = liquidVersion.number.toString(),
+                                    chevron = true,
+                                    onClick = { if (!navigator.canPop) navigator.push(LiquidGlassVersionPage) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialPreviews(
+    material: AppGlassMaterial,
+    liquidVersion: LiquidGlassVersion,
+    onSelect: (AppGlassMaterial) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AppearancePreviewTile(
+            drawableRes = liquidVersion.previewDrawable(),
+            label = AppGlassMaterial.GLASS.label(),
+            selected = material == AppGlassMaterial.GLASS,
+            previewAspectRatio = 2f,
+            onClick = { if (material != AppGlassMaterial.GLASS) onSelect(AppGlassMaterial.GLASS) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppearancePreviewTile(
+                drawableRes = R.drawable.material_preview_hyper,
+                label = AppGlassMaterial.HYPER_GLASS.label(),
+                selected = material == AppGlassMaterial.HYPER_GLASS,
+                modifier = Modifier.weight(1f),
+                previewAspectRatio = 4f / 3f,
+                onClick = { if (material != AppGlassMaterial.HYPER_GLASS) onSelect(AppGlassMaterial.HYPER_GLASS) },
+            )
+            AppearancePreviewTile(
+                drawableRes = R.drawable.material_preview_soft,
+                label = AppGlassMaterial.SOFT_GLASS.label(),
+                selected = material == AppGlassMaterial.SOFT_GLASS,
+                modifier = Modifier.weight(1f),
+                previewAspectRatio = 4f / 3f,
+                onClick = { if (material != AppGlassMaterial.SOFT_GLASS) onSelect(AppGlassMaterial.SOFT_GLASS) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassVersionPreviews(
+    version: LiquidGlassVersion,
+    onSelect: (LiquidGlassVersion) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LiquidGlassVersion.entries.forEach { option ->
+            AppearancePreviewTile(
+                drawableRes = option.previewDrawable(),
+                label = option.number.toString(),
+                selected = version == option,
+                modifier = Modifier.weight(1f),
+                onClick = { if (version != option) onSelect(option) },
+            )
+        }
+    }
+}
+
+private fun LiquidGlassVersion.previewDrawable(): Int = when (this) {
+    LiquidGlassVersion.V26 -> R.drawable.material_preview_liquid_26
+    LiquidGlassVersion.V27 -> R.drawable.material_preview_liquid_27
 }
 
 @Composable
@@ -322,7 +489,7 @@ private fun LauncherIconModeSheet(
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ColorModePreviewTile(
+                AppearancePreviewTile(
                     drawableRes = R.drawable.launcher_icon_preview_light,
                     label = launcherIconModeLabel(LauncherIconMode.LIGHT),
                     selected = !darkSelected,
@@ -331,7 +498,7 @@ private fun LauncherIconModeSheet(
                     imageFraction = 0.60f,
                     onClick = { selectMode(LauncherIconMode.LIGHT) },
                 )
-                ColorModePreviewTile(
+                AppearancePreviewTile(
                     drawableRes = R.drawable.launcher_icon_preview_dark,
                     label = launcherIconModeLabel(LauncherIconMode.DARK),
                     selected = darkSelected,
@@ -433,34 +600,40 @@ private fun UiScalePreference(model: AuraViewModel) {
 }
 
 @Composable
-private fun ColorModePreviewTile(
+private fun AppearancePreviewTile(
     drawableRes: Int,
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     previewBackground: Color = Color.Transparent,
     imageFraction: Float = 1f,
+    previewAspectRatio: Float = 1f,
     onClick: () -> Unit,
 ) {
-    val primaryColor = MiuixTheme.colorScheme.primary
+    val colors = MiuixTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     val borderColor by animateColorAsState(
-        targetValue = if (selected) primaryColor else Color.Transparent,
+        targetValue = when {
+            selected -> colors.primary
+            focused -> colors.onBackground.copy(alpha = 0.6f)
+            else -> Color.Transparent
+        },
         animationSpec = tween(180),
-        label = "color-mode-border",
+        label = "appearance-preview-border",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (selected) primaryColor else MiuixTheme.colorScheme.onBackground,
+        targetValue = if (selected) colors.primary else colors.onBackground,
         animationSpec = tween(180),
-        label = "color-mode-label",
+        label = "appearance-preview-label",
     )
     val outerShape = RoundedCornerShape(28.dp)
     val innerShape = RoundedCornerShape(23.dp)
-    val interactionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
-            .semantics { this.selected = selected }
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.RadioButton,
@@ -471,8 +644,8 @@ private fun ColorModePreviewTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
-                .border(width = 2.5.dp, color = borderColor, shape = outerShape)
+                .aspectRatio(previewAspectRatio)
+                .border(width = if (focused) 4.dp else 2.5.dp, color = borderColor, shape = outerShape)
                 .padding(5.dp)
                 .clip(innerShape)
                 .background(previewBackground),
@@ -491,6 +664,7 @@ private fun ColorModePreviewTile(
             style = MiuixTheme.textStyles.body1,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = labelColor,
+            textAlign = TextAlign.Center,
         )
     }
 }

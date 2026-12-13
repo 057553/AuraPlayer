@@ -1065,7 +1065,6 @@ private fun LogExportSheet(
         dismissEnabled = !exporting,
         initiallyExpanded = true,
     ) {
-        val surface = LocalAuraSheetBackground.current
         val availableItems = remember(crashRecords.size, llmHistoryCount) {
             buildSet {
                 add(LogExportItem.APP_LOGCAT)
@@ -1094,7 +1093,7 @@ private fun LogExportSheet(
         }
 
         AuraMochiSheetScaffold(
-            modifier = Modifier.fillMaxSize().background(surface),
+            modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             header = {

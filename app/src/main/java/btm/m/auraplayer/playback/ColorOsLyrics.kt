@@ -2,11 +2,6 @@
 package btm.m.auraplayer.playback
 
 import android.os.Bundle
-import androidx.media3.common.ForwardingSimpleBasePlayer
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
 import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.lyrics.LyricLine
 import org.json.JSONObject
@@ -80,46 +75,4 @@ internal object ColorOsLyrics {
             time % 1_000,
         )
     }
-}
-
-/**
- * Media3 does not consider the contents of extras in MediaMetadata.equals(). This wrapper toggles
- * the presence of extras once before publishing a lyric-only change, forcing the platform session
- * bridge to deliver the new payload to SystemUI.
- */
-@UnstableApi
-internal class ColorOsLyricsPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
-    private data class PublishedLyrics(val mediaId: String, val json: String)
-
-    private var published: PublishedLyrics? = null
-    private var omitExtras = false
-
-    fun publish(mediaId: String?, lyricInfo: String?) {
-        val next = if (mediaId != null && lyricInfo != null) PublishedLyrics(mediaId, lyricInfo) else null
-        if (published == next) return
-        published = next
-        omitExtras = true
-        invalidateState()
-        omitExtras = false
-        invalidateState()
-    }
-
-    override fun getState(): State {
-        val state = super.getState()
-        val currentItem: MediaItem = getPlayer().currentMediaItem ?: return state
-        val current = published?.takeIf { it.mediaId == currentItem.mediaId }
-        if (!omitExtras && current == null) return state
-        val base = state.currentMetadata
-        val metadata = base.buildUpon()
-            .setExtras(
-                if (omitExtras) null
-                else ColorOsLyrics.extras(base.extras, current?.json, current?.json?.let(::lineLrcFromPayload)),
-            )
-            .build()
-        return state.buildUpon().setPlaylist(state.timeline, state.currentTracks, metadata).build()
-    }
-
-    private fun lineLrcFromPayload(json: String): String = runCatching {
-        JSONObject(json).optString("lyric")
-    }.getOrDefault("")
 }

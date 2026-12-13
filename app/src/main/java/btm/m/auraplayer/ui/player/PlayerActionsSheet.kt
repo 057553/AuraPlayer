@@ -17,6 +17,7 @@ import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.data.creditedArtists
 import btm.m.auraplayer.data.isQq
 import btm.m.auraplayer.data.netease
+import btm.m.auraplayer.data.workshopPluginId
 import btm.m.auraplayer.lyrics.*
 import btm.m.auraplayer.playback.*
 import btm.m.auraplayer.ui.*
@@ -135,9 +136,11 @@ internal fun PlayerActionsSheet(
                         openPage(songCreditsRoute(song))
                     }
                 } else {
-                    SheetActionRow(MiuixIcons.Symbol.File.toImageVector(), tr("tag_editor", "标签编辑器"),
-                        expressive = effectiveExpressive) {
-                        dismiss(); closePlayer(); openPage(tagEditorRoute(song))
+                    if (song.workshopPluginId == null) {
+                        SheetActionRow(MiuixIcons.Symbol.File.toImageVector(), tr("tag_editor", "标签编辑器"),
+                            expressive = effectiveExpressive) {
+                            dismiss(); closePlayer(); openPage(tagEditorRoute(song))
+                        }
                     }
                     SheetActionRow(MiuixIcons.Symbol.Info.toImageVector(), tr("audio_info", "音频信息"),
                         expressive = effectiveExpressive) {

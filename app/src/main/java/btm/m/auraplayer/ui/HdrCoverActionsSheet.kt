@@ -6,7 +6,6 @@ import android.database.sqlite.SQLiteException
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -165,7 +164,7 @@ internal fun HdrCoverActionsSheet(
                 else -> entry.displayTitle()
             }
             AuraMochiSheetScaffold(
-                modifier = Modifier.fillMaxSize().background(surface),
+                modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 header = {

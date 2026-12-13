@@ -60,7 +60,8 @@ private const val TrackPreviewCount = 9
 internal fun rememberHomeLibrary(model: AuraViewModel): State<HomeLibrary> {
     val songs = model.songs
     val revision = model.history.revision
-    return produceState(HomeLibrary(), model, songs, revision) {
+    val workshopState by model.app.workshop.state.collectAsState()
+    return produceState(HomeLibrary(), model, songs, revision, workshopState.installed) {
         value = withContext(Dispatchers.IO) {
             val monthStart = Calendar.getInstance().apply {
                 set(Calendar.DAY_OF_MONTH, 1)
@@ -69,14 +70,16 @@ internal fun rememberHomeLibrary(model: AuraViewModel): State<HomeLibrary> {
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
-            HomeLibrary.from(
+            val favorites = model.history.favorites()
+            val library = HomeLibrary.from(
                 songs = songs,
-                favorites = model.history.favorites(),
+                favorites = favorites,
                 lastPlayed = songs.associate { it.key to model.history.recent(it) },
                 counts = songs.associate { it.key to model.history.count(it) },
                 addedCutoffSeconds = monthStart / 1000L,
                 playedCutoffMillis = monthStart,
             )
+            library.copy(favorites = (library.favorites + model.savedWorkshopSongs(favorites)).distinctBy { it.key })
         }
     }
 }
