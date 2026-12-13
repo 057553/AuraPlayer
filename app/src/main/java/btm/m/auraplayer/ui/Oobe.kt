@@ -721,21 +721,8 @@ private fun OobeStatusCard(
 
 @Composable
 private fun OobeLanguageCard(model: AuraViewModel) {
-    val current = model.settings.value.language
-    val values = listOf("zh", "en", "ja")
-    val labels = listOf(tr("chinese", "简体中文"), tr("english", "English"), "日本語")
-    val selected = values.indexOf(current).coerceAtLeast(0)
     SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
-        GlassDropdownPreference(
-            title = tr("select_language", "选择语言"),
-            items = labels,
-            selectedIndex = selected,
-            backdrop = LocalToolbarBackdrop.current,
-        ) { index ->
-            val nextLang = values[index]
-            model.updateSettings { it.copy(language = nextLang) }
-            I18n.language = nextLang
-        }
+        AppLanguagePreference(model)
     }
 }
 

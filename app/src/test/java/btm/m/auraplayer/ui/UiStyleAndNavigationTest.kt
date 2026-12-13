@@ -4,6 +4,7 @@ import btm.m.auraplayer.data.Appearance
 import btm.m.auraplayer.data.AppGlassMaterial
 import btm.m.auraplayer.data.AuraSettings
 import btm.m.auraplayer.data.BottomNavigationTab
+import btm.m.auraplayer.data.LauncherIconMode
 import btm.m.auraplayer.data.UiScalePreset
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
 import btm.m.auraplayer.ui.navigation.NavigationStyle
@@ -18,6 +19,27 @@ class UiStyleAndNavigationTest {
     @Test
     fun appearanceDefaultsToHyperUiStyle() {
         assertEquals("hyper", Appearance().uiStyle)
+    }
+
+    @Test
+    fun launcherIconModeReadsSavedValuesAndDefaultsToSystem() {
+        assertEquals(LauncherIconMode.SYSTEM, Appearance().launcherIconMode)
+        assertEquals(LauncherIconMode.SYSTEM, LauncherIconMode.fromPreference(null))
+        assertEquals(LauncherIconMode.SYSTEM, LauncherIconMode.fromPreference("unknown"))
+        assertEquals(LauncherIconMode.SYSTEM, LauncherIconMode.fromPreference("system"))
+        assertEquals(LauncherIconMode.LIGHT, LauncherIconMode.fromPreference("light"))
+        assertEquals(LauncherIconMode.DARK, LauncherIconMode.fromPreference("dark"))
+        LauncherIconMode.entries.forEach { mode ->
+            assertEquals(mode, LauncherIconMode.fromPreference(mode.preferenceValue))
+        }
+    }
+
+    @Test
+    fun launcherIconUsesSystemDarknessOnlyInSystemMode() {
+        assertFalse(LauncherIconMode.SYSTEM.usesDarkIcon(systemDark = false))
+        assertTrue(LauncherIconMode.SYSTEM.usesDarkIcon(systemDark = true))
+        assertFalse(LauncherIconMode.LIGHT.usesDarkIcon(systemDark = true))
+        assertTrue(LauncherIconMode.DARK.usesDarkIcon(systemDark = false))
     }
 
     @Test

@@ -3,6 +3,7 @@ package btm.m.auraplayer.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +49,7 @@ import btm.m.auraplayer.data.AppGlassMaterial
 import btm.m.auraplayer.data.DEFAULT_UI_SCALE_PERCENT
 import btm.m.auraplayer.data.DEFAULT_HDR_PEAK_GAIN
 import btm.m.auraplayer.data.HDR_PEAK_GAIN_RANGE
+import btm.m.auraplayer.data.LauncherIconMode
 import btm.m.auraplayer.data.UI_SCALE_PERCENT_HUNDREDTHS_RANGE
 import btm.m.auraplayer.data.UiScalePreset
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
@@ -53,6 +57,11 @@ import btm.m.auraplayer.ui.navigation.NavigationStyle
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.rememberMochiToastState
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -72,12 +81,13 @@ fun AppearanceSettingsPage(
         else -> systemDark
     }
     val listState = rememberLazyListState()
+    var showLauncherIconModes by rememberSaveable { mutableStateOf(false) }
     var confirmHdr by rememberSaveable { mutableStateOf(false) }
     var confirmHdrCover by rememberSaveable { mutableStateOf(false) }
     HandleSettingsHighlightScroll(listState) { targetId ->
         when (targetId) {
             "theme_mode" -> 0
-            "theme", "app_glass_material", "settings_icon_family", "settings_icon_style" -> 1
+            "theme", "app_glass_material", "app_icon_color_mode", "settings_icon_family", "settings_icon_style" -> 1
             "navigation_style", "navigation_material", "bottom_navigation_content",
             "navigation_labels", "nav_vertical_offset",
             -> 2
@@ -143,6 +153,12 @@ fun AppearanceSettingsPage(
                     InlineSettingControl(InlineSettingKey.LIQUID_GLASS_VERSION, model)
                 }
                 Preference(tr("global_material_title", "全局材质参数调整")) { open("global_material") }
+                SettingsHighlightItem("app_icon_color_mode") {
+                    Preference(
+                        title = tr("app_icon_color_mode", "应用图标颜色模式"),
+                        summary = launcherIconModeLabel(value.launcherIconMode),
+                    ) { showLauncherIconModes = true }
+                }
                 InlineSettingControl(InlineSettingKey.SETTINGS_ICON_FAMILY, model)
                 InlineSettingControl(InlineSettingKey.SETTINGS_ICON_STYLE, model)
             }
@@ -227,6 +243,13 @@ fun AppearanceSettingsPage(
             }
         }
     }
+    LauncherIconModeSheet(
+        show = showLauncherIconModes,
+        mode = value.launcherIconMode,
+        systemDark = systemDark,
+        onDismiss = { showLauncherIconModes = false },
+        onModeChange = model.app::setLauncherIconMode,
+    )
     HdrEnableConfirmation(
         show = confirmHdr,
         title = tr("hdr_highlights", "HDR 高亮效果"),
@@ -255,6 +278,89 @@ fun AppearanceSettingsPage(
             model.updateSettings { it.copy(hdrCoverArt = it.hdrHighlights) }
         },
     )
+}
+
+@Composable
+private fun LauncherIconModeSheet(
+    show: Boolean,
+    mode: LauncherIconMode,
+    systemDark: Boolean,
+    onDismiss: () -> Unit,
+    onModeChange: (LauncherIconMode) -> Boolean,
+) {
+    AuraMochiSheet(show = show, onDismissRequest = onDismiss) {
+        val toast = rememberMochiToastState()
+        val selectMode: (LauncherIconMode) -> Unit = { next ->
+            if (mode != next) {
+                val switched = onModeChange(next)
+                toast.show(
+                    title = if (switched) {
+                        tr("app_icon_color_mode_changed", "图标颜色模式已切换")
+                    } else {
+                        tr("app_icon_color_mode_failed", "图标颜色模式切换失败")
+                    },
+                    icon = { tint ->
+                        MochiIonicon(
+                            if (switched) "checkmark-circle" else "alert-circle",
+                            style = MochiIconStyle.Filled,
+                            tint = tint,
+                        )
+                    },
+                )
+            }
+        }
+        AuraMochiSheetHeader(
+            title = tr("app_icon_color_mode", "应用图标颜色模式"),
+            onClose = onDismiss,
+            onConfirm = null,
+        )
+        AuraMochiSheetContent(
+            modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp),
+        ) {
+            val darkSelected = mode.usesDarkIcon(systemDark)
+            Row(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ColorModePreviewTile(
+                    drawableRes = R.drawable.launcher_icon_preview_light,
+                    label = launcherIconModeLabel(LauncherIconMode.LIGHT),
+                    selected = !darkSelected,
+                    modifier = Modifier.weight(1f),
+                    previewBackground = Color(0xFFE8EDF5),
+                    imageFraction = 0.60f,
+                    onClick = { selectMode(LauncherIconMode.LIGHT) },
+                )
+                ColorModePreviewTile(
+                    drawableRes = R.drawable.launcher_icon_preview_dark,
+                    label = launcherIconModeLabel(LauncherIconMode.DARK),
+                    selected = darkSelected,
+                    modifier = Modifier.weight(1f),
+                    previewBackground = Color(0xFF242932),
+                    imageFraction = 0.60f,
+                    onClick = { selectMode(LauncherIconMode.DARK) },
+                )
+            }
+            AuraSheetListCard {
+                MochiSheetListRow(
+                    title = launcherIconModeLabel(LauncherIconMode.SYSTEM),
+                    trailing = {
+                        MochiSwitch(mode == LauncherIconMode.SYSTEM, { checked ->
+                            val manualMode = if (systemDark) LauncherIconMode.DARK else LauncherIconMode.LIGHT
+                            selectMode(if (checked) LauncherIconMode.SYSTEM else manualMode)
+                        })
+                    },
+                )
+            }
+        }
+        MochiToastHost(toast)
+    }
+}
+
+private fun launcherIconModeLabel(mode: LauncherIconMode): String = when (mode) {
+    LauncherIconMode.SYSTEM -> tr("follow_system", "跟随系统")
+    LauncherIconMode.LIGHT -> tr("app_icon_color_mode_light", "浅色图标")
+    LauncherIconMode.DARK -> tr("app_icon_color_mode_dark", "深色图标")
 }
 
 @Composable
@@ -332,6 +438,8 @@ private fun ColorModePreviewTile(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    previewBackground: Color = Color.Transparent,
+    imageFraction: Float = 1f,
     onClick: () -> Unit,
 ) {
     val primaryColor = MiuixTheme.colorScheme.primary
@@ -366,13 +474,15 @@ private fun ColorModePreviewTile(
                 .aspectRatio(1f)
                 .border(width = 2.5.dp, color = borderColor, shape = outerShape)
                 .padding(5.dp)
-                .clip(innerShape),
+                .clip(innerShape)
+                .background(previewBackground),
+            contentAlignment = Alignment.Center,
         ) {
             Image(
                 painter = painterResource(drawableRes),
-                contentDescription = label,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize(imageFraction),
             )
         }
         Spacer(Modifier.height(10.dp))

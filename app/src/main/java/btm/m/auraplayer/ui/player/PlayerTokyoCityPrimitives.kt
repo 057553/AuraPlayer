@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -19,6 +20,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal class TokyoRenderScratch {
+    val dissolve = Paint()
+    val glassPaths = Array(4) { Path() }
     val sx = FloatArray(32)
     val sy = FloatArray(32)
     val sz = FloatArray(32)
@@ -330,7 +333,7 @@ internal fun drawCelBox3D(
     blend: Float,
 ) {
     val ink = lerp(lighting.inkOutlineColor, lighting.horizonColor, fogT * 0.62f)
-        .copy(alpha = 0.86f * blend)
+        .copy(alpha = 0.32f * blend)
 
     // Back-to-front visibility: far side faces -> top/bottom -> nearest front face.
     if (cam.x < xL) {
@@ -386,7 +389,7 @@ internal fun drawCelBuilding3D(
     val fogT = ((cz - 14f) / 170f).coerceIn(0f, 1f) * 0.44f
     val distRef = (cz - cam.z).coerceAtLeast(16f)
     val ow = (34f / distRef).coerceIn(0.85f, 1.85f)
-    val inkCol = lerp(lighting.inkOutlineColor, lighting.horizonColor, fogT * 0.62f).copy(alpha = 0.88f * blend)
+    val inkCol = lerp(lighting.inkOutlineColor, lighting.horizonColor, fogT * 0.62f).copy(alpha = 0.42f * blend)
     val shadowBandCol = lerp(lighting.celShadowColor, lighting.horizonColor, fogT * 0.78f).copy(alpha = 0.34f * blend)
     val rimCol = lighting.rimHighlightColor.copy(alpha = lerpF(0.30f, 0.72f, lighting.daylight) * blend)
 
@@ -550,135 +553,101 @@ internal fun drawCelBuilding3D(
         ow * 0.75f,
     )
 
-    // 5. Detailed upper-story windows along both the street-facing wall AND front facade
-    val floors = ((h - podiumH - 1.5f) / 5.4f).toInt().coerceIn(1, 10)
-    val panesPerWall = if (style == TokyoBuildingStyle.GLASS_TOWER) 3 else 2
-    val wallOffset = 0.04f * sideNormalX
-    for (fl in 0 until floors) {
-        val wy0 = podiumH + 1.1f + fl * 5.2f
-        val wy1 = (wy0 + 2.85f).coerceAtMost(h - 1.6f)
-        if (wy1 <= wy0 + 0.6f) continue
-
-        for (pane in 0 until panesPerWall) {
-            val stepU = 1f / panesPerWall
-            val u0 = pane * stepU + 0.04f
-            val u1 = (pane + 1) * stepU - 0.04f
-            val wz0 = lerpF(zF + 1.2f, zB - 1.2f, u0)
-            val wz1 = lerpF(zF + 1.2f, zB - 1.2f, u1)
-            val roomHash = (seed * 37 + fl * 19 + pane * 13) and 15
-            val litThreshold = if (lighting.cityLights > 0.3f) 10 else 3
-            val isLitNight = roomHash < litThreshold
-            val winCol = when {
-                lighting.cityLights > 0.32f && isLitNight -> {
-                    val warmOrCool = if (roomHash % 3 == 0) lighting.windowCoolColor else lighting.windowWarmColor
-                    lerp(warmOrCool, lighting.horizonColor, fogT * 0.45f).copy(alpha = (0.58f + 0.32f * lighting.cityLights) * blend)
-                }
-                style == TokyoBuildingStyle.GLASS_TOWER -> {
-                    val skyReflect = lerp(Color(0xFF6096C4), lighting.zenithColor, 0.35f)
-                    lerp(skyReflect, lighting.horizonColor, 0.30f + fogT * 0.5f).copy(alpha = 0.88f * blend)
-                }
-                else -> {
-                    lerp(Color(0xFF456D96), lighting.horizonColor, 0.42f + fogT * 0.4f).copy(alpha = 0.82f * blend)
-                }
-            }
-            if (drawClippedQuad3D(
-                    scope, cam, scratch,
-                    sideX + wallOffset, wy0, wz0,
-                    sideX + wallOffset, wy0, wz1,
-                    sideX + wallOffset, wy1, wz1,
-                    sideX + wallOffset, wy1, wz0,
-                    winCol,
-                    inkCol.copy(alpha = inkCol.alpha * 0.56f),
-                    ow * 0.62f,
-                )
-            ) {
-                // Classic Makoto Shinkai diagonal specular window glint
-                if ((!isLitNight || lighting.daylight > 0.3f) &&
-                    cam.projectPoint(sideX + wallOffset, wy1, wz0, 0, scratch) &&
-                    cam.projectPoint(sideX + wallOffset, lerpF(wy1, wy0, 0.68f), lerpF(wz0, wz1, 0.58f), 1, scratch)
-                ) {
-                    scope.drawLine(
-                        Color.White.copy(alpha = lerpF(0.10f, 0.36f, lighting.daylight) * blend),
-                        Offset(scratch.sx[0], scratch.sy[0]),
-                        Offset(scratch.sx[1], scratch.sy[1]),
-                        ow * 0.85f,
-                    )
-                }
-            }
+    if (style == TokyoBuildingStyle.MACHIYA_TRADITIONAL) {
+        val timber = lerp(lighting.inkOutlineColor, Color(0xFF944332), 0.45f)
+        for (slat in 0..12) {
+            val z = lerpF(zF + 0.7f, zB - 0.7f, slat / 12f)
+            drawClippedQuad3D(scope, cam, scratch, sideX, 0f, z, sideX, h - 1f, z,
+                sideX, h - 1f, z + 0.20f, sideX, 0f, z + 0.20f, timber)
         }
-
-        // Front-facing facade windows (`z = zF`) so front faces aren't blank monoliths!
-        if (style != TokyoBuildingStyle.MACHIYA_TRADITIONAL && cam.z < zF && fl < 9) {
-            for (fp in 0..1) {
-                val fx0 = lerpF(xL + 1.8f, xR - 1.8f, fp * 0.52f)
-                val fx1 = lerpF(xL + 1.8f, xR - 1.8f, fp * 0.52f + 0.42f)
-                val fHash = (seed * 23 + fl * 11 + fp * 7) and 15
-                val fLit = lighting.cityLights > 0.32f && fHash < 9
-                val fWinCol = if (fLit) {
-                    lerp(lighting.windowWarmColor, lighting.horizonColor, fogT * 0.45f).copy(alpha = 0.72f * blend)
-                } else {
-                    lerp(Color(0xFF4D77A2), lighting.horizonColor, 0.40f + fogT * 0.45f).copy(alpha = 0.78f * blend)
-                }
-                drawClippedQuad3D(
-                    scope, cam, scratch,
-                    fx0, wy0, zF - 0.04f,
-                    fx1, wy0, zF - 0.04f,
-                    fx1, wy1, zF - 0.04f,
-                    fx0, wy1, zF - 0.04f,
-                    fWinCol,
-                    inkCol.copy(alpha = inkCol.alpha * 0.48f),
-                    ow * 0.55f,
-                )
-            }
+        for (k in 0..2) {
+            val z = lerpF(zF + 2.5f, zB - 2.5f, k * 0.5f)
+            drawChochinLantern3D(scope, cam, scratch, awnOut, podiumH - 1.8f, z, lighting, blend, 0.72f)
         }
-
-        // Cantilevered balcony slab + handrail + shadow for Zakkyo/apartment walls
-        if (hasBalconies && style == TokyoBuildingStyle.ZAKKYO_COMMERCIAL && fl % 2 == 0) {
-            val balOut = sideX + sideNormalX * 1.15f
-            val balColor = lerp(frontShadedCol, sideShadedCol, 0.35f).copy(alpha = 0.94f * blend)
-            drawClippedQuad3D(
-                scope, cam, scratch,
-                balOut, wy0 - 0.5f, zF + 1.0f,
-                balOut, wy0 - 0.5f, zB - 1.0f,
-                balOut, wy0 + 0.9f, zB - 1.0f,
-                balOut, wy0 + 0.9f, zF + 1.0f,
-                balColor,
-                inkCol.copy(alpha = 0.74f * blend),
-                ow * 0.68f,
-            )
-        }
+        return
     }
 
-    // 6. Optional Shibuya architectural wrap LED billboard on mid facade
-    if (hasMegaScreen &&
-        cam.projectPoint(sideX + wallOffset, h * 0.25f, zF + 1.8f, 6, scratch) &&
-        cam.projectPoint(sideX + wallOffset, h * 0.25f, zB - 1.8f, 7, scratch) &&
-        cam.projectPoint(sideX + wallOffset, h * 0.58f, zB - 1.8f, 8, scratch) &&
-        cam.projectPoint(sideX + wallOffset, h * 0.58f, zF + 1.8f, 9, scratch)
-    ) {
-        val shift = (0.5f + 0.5f * sin(phase * 1.1f + seed)).coerceIn(0f, 1f)
-        val tintA = lerp(lighting.billboardAccentA, lighting.billboardAccentB, shift)
-        val tintB = lerp(lighting.billboardAccentB, Color(0xFFFFDE82), 1f - shift)
-        val scrAlpha = lerpF(0.68f, 0.94f, lighting.cityLights) * blend
-        fillQuad(
-            scope, scratch, 6, 7, 8, 9,
-            Brush.linearGradient(
-                listOf(tintA.copy(alpha = scrAlpha), tintB.copy(alpha = scrAlpha)),
-                start = Offset(scratch.sx[9], scratch.sy[9]),
-                end = Offset(scratch.sx[7], scratch.sy[7]),
-            ),
-        )
-        // Stylized anime graphic horizontal equalizer bars & glossy diagonal screen highlight
-        for (bar in 0..2) {
-            val frac = 0.25f + bar * 0.22f
-            val bx0 = lerpF(scratch.sx[9], scratch.sx[6], frac)
-            val by0 = lerpF(scratch.sy[9], scratch.sy[6], frac)
-            val endFrac = (0.42f + 0.45f * abs(sin(phase * 1.6f + seed + bar))).coerceIn(0.25f, 0.88f)
-            val bx1 = lerpF(bx0, lerpF(scratch.sx[8], scratch.sx[7], frac), endFrac)
-            val by1 = lerpF(by0, lerpF(scratch.sy[8], scratch.sy[7], frac), endFrac)
-            scope.drawLine(Color.White.copy(alpha = 0.48f * blend), Offset(bx0, by0), Offset(bx1, by1), ow * 1.35f, StrokeCap.Round)
+    // Glass reflects a continuous strip of sky. Window masks are batched by
+    // material so the number of draw calls doesn't grow with the floor count.
+    val glassTower = style == TokyoBuildingStyle.GLASS_TOWER
+    val floors = ((h - podiumH) / if (glassTower) 3.2f else 4.1f).toInt().coerceIn(2, 22)
+    val faceX = sideX + 0.04f * sideNormalX
+    val glass = lerp(lighting.zenithColor, lighting.celShadowColor, 0.38f + fogT * 0.30f)
+    val reflected = lerp(lighting.horizonColor, lighting.facadeSideDay, 0.34f)
+    val glazing = Brush.verticalGradient(
+        0f to glass, 0.58f to reflected, 1f to lighting.facadeNight,
+        startY = cam.horizonY - cam.focal * (h - cam.y) / distRef,
+        endY = cam.horizonY + cam.focal * (cam.y - podiumH) / distRef,
+    )
+    for (face in 0..1) {
+        val front = face == 1
+        if (front && cam.z >= zF) continue
+        val columns = if (glassTower) 7 else 5
+        val paths = scratch.glassPaths
+        for (path in paths) path.rewind()
+        for (fl in 0 until floors) {
+            val floorH = (h - podiumH - 1f) / floors
+            val y0 = podiumH + (fl + 0.18f) * floorH
+            val y1 = y0 + floorH * if (glassTower) 0.90f else 0.63f
+            for (column in 0 until columns) {
+                val u0 = (column + if (glassTower) 0.065f else 0.14f) / columns
+                val u1 = (column + if (glassTower) 0.935f else 0.86f) / columns
+                val ax = if (front) lerpF(xL, xR, u0) else faceX
+                val bx = if (front) lerpF(xL, xR, u1) else faceX
+                val az = if (front) zF else lerpF(zF, zB, u0)
+                val bz = if (front) zF else lerpF(zF, zB, u1)
+                val count = cam.clipAndBuildQuad(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az, scratch)
+                if (count == 0) continue
+                val hash = (seed * 41 + fl * 117 + column * 53 + column * fl * 3 + face * 7) and 63
+                val material = when {
+                    hash < 9 -> 1
+                    hash < 15 -> 2
+                    hash < 23 || (fl + seed) % 9 == 0 -> 3
+                    else -> 0
+                }
+                val path = paths[material]
+                path.moveTo(scratch.polySx[0], scratch.polySy[0])
+                for (k in 1 until count) path.lineTo(scratch.polySx[k], scratch.polySy[k])
+                path.close()
+            }
         }
-        strokeQuad(scope, scratch, 6, 7, 8, 9, inkCol, ow * 1.05f)
+        scope.drawPath(paths[0], glazing, alpha = blend * if (front) 0.67f else 0.90f)
+        scope.drawPath(paths[1], lerp(glass, lighting.windowWarmColor, lighting.cityLights * 0.91f), alpha = blend)
+        scope.drawPath(paths[2], lerp(reflected, lighting.windowCoolColor, lighting.cityLights * 0.82f), alpha = blend)
+        scope.drawPath(paths[3], lighting.inkOutlineColor, alpha = 0.58f * blend)
+    }
+    if (hasBalconies) {
+        for (fl in 1 until floors step 3) {
+            val y = podiumH + fl * (h - podiumH - 1f) / floors
+            drawClippedQuad3D(scope, cam, scratch, awnOut, y, zF, awnOut, y, zB,
+                awnOut, y + 0.7f, zB, awnOut, y + 0.7f, zF, frontShadedCol, inkCol, ow * 0.45f)
+        }
+    }
+    if (hasMegaScreen) {
+        val base = if (isRightWall) lighting.billboardAccentA else lighting.billboardAccentB
+        val top = h * if (isRightWall) 0.58f else 0.76f
+        val low = top - minOf(14f, h * 0.29f)
+        val az = zF + 0.8f
+        val bz = zB - 0.8f
+        if (!cam.projectPoint(faceX, low, az, 0, scratch) || !cam.projectPoint(faceX, low, bz, 1, scratch) ||
+            !cam.projectPoint(faceX, top, bz, 2, scratch) || !cam.projectPoint(faceX, top, az, 3, scratch)) return
+        fillQuad(scope, scratch, 0, 1, 2, 3, Brush.linearGradient(
+            listOf(lerp(base, lighting.inkOutlineColor, 0.66f), base, lighting.windowWarmColor),
+            start = Offset(scratch.sx[3], scratch.sy[3]), end = Offset(scratch.sx[1], scratch.sy[1]),
+        ))
+        // A ribbon of light crosses the screen in perspective.
+        val ribbon = scratch.strokePath
+        ribbon.rewind()
+        for (k in 0..30) {
+            val u = k / 30f
+            val v = 0.5f + 0.22f * sin(u * 7f + phase * 0.8f + seed) + 0.06f * cos(u * 15f - phase)
+            if (cam.projectPoint(faceX, lerpF(low, top, v), lerpF(az, bz, u), 4, scratch)) {
+                if (k == 0) ribbon.moveTo(scratch.sx[4], scratch.sy[4]) else ribbon.lineTo(scratch.sx[4], scratch.sy[4])
+            }
+        }
+        val line = cam.focal * 0.32f / distRef
+        scope.drawPath(ribbon, Color.White, alpha = 0.24f, style = Stroke(line * 5f))
+        scope.drawPath(ribbon, Color.White, alpha = 0.83f, style = Stroke(line))
     }
 }
 
@@ -722,9 +691,9 @@ internal fun drawStreetTree3D(
 
     // Two-tone anime foliage puff clusters (deep shadow base + sunlit top canopy + ink outline)
     val c = Offset(scratch.sx[1] + sway, scratch.sy[1])
-    val r = abs(scratch.sx[2] - scratch.sx[1]).coerceIn(5f, 30f)
+    val r = abs(scratch.sx[2] - scratch.sx[1])
     val leafShadow = lerp(Color(0xFF2D594B), lighting.celShadowColor, 0.35f + lighting.nightness * 0.45f).copy(alpha = 0.96f * blend)
-    val leafLit = lerp(Color(0xFF6BB37D), lighting.sunGlowColor, 0.18f * lighting.daylight).copy(alpha = 0.96f * blend)
+    val leafLit = lerp(leafShadow, Color(0xFF86B888), 0.15f + 0.72f * lighting.daylight).copy(alpha = 0.96f * blend)
 
     for (lobe in 0..2) {
         val lx = c.x + (lobe - 1) * r * 0.52f
@@ -812,21 +781,37 @@ internal fun drawVerticalBracketSign3D(
         2 -> Color(0xFFFFCA68)
         else -> Color(0xFFF6F8FC)
     }
-    val pulse = 0.90f + 0.10f * sin(phase * 3.4f + seed)
-    val panelAlpha = lerpF(0.80f, 0.96f, lighting.cityLights) * pulse * blend
-    fillQuad(scope, scratch, 0, 1, 2, 3, panelBg.copy(alpha = panelAlpha))
-    strokeQuad(scope, scratch, 0, 1, 2, 3, ink, ow)
-
-    // Stylized vertical Kanji-like motif bars inside the signboard
-    val cx = (scratch.sx[0] + scratch.sx[1]) * 0.5f
-    val glyphCol = if (seed % 4 == 3) Color(0xFFE03E4E) else lerp(Color(0xFF1A223A), Color.White, if (seed % 2 == 0) 0.92f else 0.15f)
-    val finalGlyph = glyphCol.copy(alpha = 0.88f * blend)
-    for (g in 0..3) {
-        val t0 = 0.18f + g * 0.20f
-        val t1 = t0 + 0.11f
-        val gy0 = lerpF(scratch.sy[3], scratch.sy[0], t0)
-        val gy1 = lerpF(scratch.sy[3], scratch.sy[0], t1)
-        scope.drawLine(finalGlyph, Offset(cx, gy0), Offset(cx, gy1), (ow * 1.85f).coerceAtLeast(1.4f), StrokeCap.Round)
+    val c = (scratch.sx[0] + scratch.sx[1]) * 0.5f
+    val w = abs(scratch.sx[0] - scratch.sx[1])
+    val top = scratch.sy[3]
+    val bottom = scratch.sy[0]
+    val center = Offset(c, (top + bottom) * 0.5f)
+    val pulse = 0.94f + 0.06f * sin(phase * 1.4f + seed)
+    val lit = lerp(panelBg, Color.White, 0.48f)
+    val neon = seed % 2 == 0
+    val body = if (neon) lerp(lighting.inkOutlineColor, panelBg, 0.10f) else panelBg
+    val line = if (neon) lit else lighting.inkOutlineColor
+    scope.drawLine(panelBg.copy(alpha = 0.12f * lighting.cityLights), Offset(c, top), Offset(c, bottom), w * 1.55f, StrokeCap.Round)
+    fillQuad(scope, scratch, 0, 1, 2, 3, Brush.verticalGradient(
+        listOf(lerp(body, lit, 0.24f), body, lerp(body, ink, 0.20f)), startY = top, endY = bottom,
+    ))
+    val stroke = maxOf(0.6f, w * 0.04f)
+    strokeQuad(scope, scratch, 0, 1, 2, 3, panelBg.copy(alpha = pulse), stroke)
+    val glyph = line.copy(alpha = pulse * 0.87f)
+    // Graphic shop marks, scaled with the sign rather than the pixel density.
+    for (g in -1..1) {
+        val y = center.y + g * (bottom - top) * 0.26f
+        val radius = w * 0.26f
+        when ((seed + g + 1) % 3) {
+            0 -> scope.drawCircle(glyph, radius, Offset(c, y), style = Stroke(stroke * 1.6f))
+            1 -> for (i in -1..1) {
+                scope.drawLine(glyph, Offset(c + i * w * 0.17f, y - radius), Offset(c + i * w * 0.17f, y + radius), stroke * 1.8f)
+            }
+            else -> {
+                scope.drawRect(glyph, Offset(c - radius, y - radius), Size(radius * 2f, radius * 2f), style = Stroke(stroke))
+                scope.drawLine(glyph, Offset(c - radius, y), Offset(c + radius, y), stroke)
+            }
+        }
     }
 }
 
@@ -911,7 +896,7 @@ internal fun drawChochinLantern3D(
 ) {
     if (wz <= NEAR_CLIP_Z || !cam.projectPoint(wx, wy, wz, 0, scratch)) return
     val c = Offset(scratch.sx[0], scratch.sy[0])
-    val scale = (390f * scaleMul / scratch.sz[0].coerceAtLeast(10f)).coerceIn(4.5f, 34f)
+    val scale = cam.focal * scaleMul / scratch.sz[0].coerceAtLeast(10f)
     val rx = scale * 0.78f
     val ry = scale * 1.15f
     val ink = lighting.inkOutlineColor.copy(alpha = 0.88f * blend)
@@ -1002,26 +987,44 @@ internal fun drawKawaraArchGate3D(
     val ridgeSpan = halfSpan + 1.4f
     val roofBaseY = pillarHeight + 0.7f
     val ridgeY = pillarHeight + (if (isMainKaminarimon) 5.2f else 3.9f)
-    drawClippedQuad3D(
-        scope, cam, scratch,
-        -eaveSpan, roofBaseY + 0.6f, z - 1.1f,
-        eaveSpan, roofBaseY + 0.6f, z - 1.1f,
-        ridgeSpan, ridgeY, z + 0.7f,
-        -ridgeSpan, ridgeY, z + 0.7f,
-        tileLit,
-        ink,
-        ow,
-    )
-    if (cam.projectPoint(-ridgeSpan, ridgeY, z + 0.7f, 0, scratch) &&
-        cam.projectPoint(ridgeSpan, ridgeY, z + 0.7f, 1, scratch)
-    ) {
-        scope.drawLine(lighting.rimHighlightColor.copy(alpha = 0.56f * blend), Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[1], scratch.sy[1]), ow * 1.25f)
+    val copper = lerp(lighting.windowWarmColor, tileLit, 0.28f)
+    val rib = (cam.focal * 0.07f / (z - cam.z)).coerceAtLeast(0.55f)
+    val shade = lerp(tileLit, lighting.inkOutlineColor, 0.52f)
+    for (i in -16 until 16) {
+        val u = i / 16f
+        val v = (i + 1) / 16f
+        val y0 = roofBaseY + 1.85f * u * u * u * u
+        val y1 = roofBaseY + 1.85f * v * v * v * v
+        drawClippedQuad3D(scope, cam, scratch,
+            eaveSpan * u, y0, z - 1.1f, eaveSpan * v, y1, z - 1.1f,
+            ridgeSpan * v, ridgeY, z + 0.7f, ridgeSpan * u, ridgeY, z + 0.7f,
+            if (i % 2 == 0) tileLit else shade)
+        if (cam.projectPoint(eaveSpan * u, y0, z - 1.1f, 0, scratch) &&
+            cam.projectPoint(eaveSpan * v, y1, z - 1.1f, 1, scratch) &&
+            cam.projectPoint(ridgeSpan * u, ridgeY, z + 0.7f, 2, scratch)) {
+            val eave = Offset(scratch.sx[0], scratch.sy[0])
+            scope.drawLine(ink, eave, Offset(scratch.sx[2], scratch.sy[2]), rib)
+            scope.drawLine(copper, eave, Offset(scratch.sx[1], scratch.sy[1]), rib * 2f)
+        }
+    }
+    for (i in -6..6) {
+        val x = i * halfSpan / 6f
+        drawCelBox3D(scope, cam, scratch, lighting, x - 0.23f, x + 0.23f,
+            pillarHeight - 1.8f, pillarHeight + 0.5f, z - 1.1f, z - 0.76f, vermilionLit, 0.04f, rib, blend)
+    }
+    if (isMainKaminarimon) {
+        for (side in listOf(-1f, 1f)) {
+            val x = side * halfSpan * 0.68f
+            drawCelBox3D(scope, cam, scratch, lighting, x - 0.52f, x + 0.52f, 0f, pillarHeight - 1f,
+                z - 0.55f, z + 0.55f, vermilionShade, 0.08f, rib, blend)
+            drawChochinLantern3D(scope, cam, scratch, x * 0.72f, pillarHeight - 3.2f, z, lighting, blend, 1.22f)
+        }
     }
 
     // Hanging Chochin lantern (extra grand on Kaminarimon!)
     drawChochinLantern3D(
-        scope, cam, scratch, swayOffset, pillarHeight - (if (isMainKaminarimon) 3.4f else 2.5f), z,
-        lighting, blend, scaleMul = if (isMainKaminarimon) 1.65f else 1.0f,
+        scope, cam, scratch, swayOffset, pillarHeight - (if (isMainKaminarimon) 5.5f else 2.5f), z,
+        lighting, blend, scaleMul = if (isMainKaminarimon) 3.5f else 1.0f,
     )
 }
 
@@ -1043,7 +1046,7 @@ internal fun drawSpokedFerrisWheel3D(
     ) return
 
     val center = Offset(scratch.sx[0], scratch.sy[0])
-    val rPx = abs(scratch.sx[1] - scratch.sx[0]).coerceIn(14f, 72f)
+    val rPx = abs(scratch.sx[1] - scratch.sx[0])
     val wheelRim = lerp(Color(0xFFFF7DB8), lighting.billboardAccentA, 0.5f + 0.5f * sin(phase * 0.4f))
         .copy(alpha = lerpF(0.68f, 0.94f, lighting.cityLights) * blend)
     val ink = lighting.inkOutlineColor.copy(alpha = 0.84f * blend)
@@ -1105,8 +1108,8 @@ internal fun drawElevatedTrainViaduct(
     drawCelBox3D(scope, cam, scratch, lighting, -165f, 165f, deckY, deckY + 3.4f, zBridge - 1.8f, zBridge + 1.8f, girderCol, 0.18f, 1.15f, blend)
 
     // Gliding Yamanote-style commuter train
-    val travel = ((phase * 0.085f) % 1f)
-    val trainStartX = lerpF(-145f, 115f, travel)
+    val travel = (phase / 12f + 0.30f) % 1f
+    val trainStartX = lerpF(-188f, 136f, travel)
     val carCount = 4
     val carLen = 13.5f
     val carGap = 1.0f

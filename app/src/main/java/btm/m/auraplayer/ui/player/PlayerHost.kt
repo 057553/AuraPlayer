@@ -59,6 +59,7 @@ import btm.m.auraplayer.spatialcover.SpatialDepthModel
 import btm.m.auraplayer.spatialcover.SpatialMattingModel
 import btm.m.auraplayer.playback.StreamQuality
 import btm.m.auraplayer.playback.NowPlayingConfig
+import btm.m.auraplayer.playback.MaterialPlayerBackground
 import btm.m.auraplayer.playback.PlayerTheme
 import btm.m.auraplayer.playback.GlowProgressStyle
 import btm.m.auraplayer.playback.CoverAnimation
@@ -70,7 +71,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.*
 import btm.m.auraplayer.ui.drawAppGlassBackdrop
 import btm.m.auraplayer.ui.drawAppGlassPlainBackdrop
 import btm.m.auraplayer.ui.materialBlur
@@ -221,8 +221,8 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
     val miniColor = if (dark) Color.White else Color.Black
     val style = model.settings.value.navigation
     val colorStyle = LocalAuraColorStyle.current
-    val playerBackdrop = rememberLayerBackdrop()
     val miuixBackdrop = rememberMiuixBackdrop()
+    val playerBackdrop = rememberKyantBackdropFromMiuix(miuixBackdrop)
     val isMaterialTheme = appearance.theme == PlayerTheme.MATERIAL
     val isOneTheme = appearance.theme == PlayerTheme.ONE
     val lyricThemeActiveOnScreen = appearance.lyricTheme != btm.m.auraplayer.playback.LyricTheme.BLUR && lyricsOpen && !queueOpen
@@ -414,9 +414,21 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
         }
         val e = morphProgress.value
         val backgroundVisible = e > 0f
-        val backgroundModifier = remember(morphProgress, shareBgAlpha, shareBgBlur, playerBackdrop, miuixBackdrop) {
-            Modifier.fillMaxSize().graphicsLayer { alpha = morphProgress.value * shareBgAlpha }
-                .blur(shareBgBlur).layerBackdrop(playerBackdrop).miuixLayerBackdrop(miuixBackdrop)
+        val flattenArtwork = LocalAdvancedMaterialEnabled.current && when (appearance.theme) {
+            PlayerTheme.BLUR, PlayerTheme.FULLSCREEN -> true
+            PlayerTheme.MATERIAL -> appearance.materialBackground == MaterialPlayerBackground.BLUR
+            else -> false
+        }
+        val backgroundModifier = remember(morphProgress, shareBgAlpha, shareBgBlur, miuixBackdrop, flattenArtwork) {
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = morphProgress.value * shareBgAlpha }
+                .blur(shareBgBlur)
+                // All player glass samples the same recording. Flatten the static artwork effects
+                // inside it, leaving the player's expansion and share transition on the screen layer.
+                .miuixLayerBackdrop(miuixBackdrop)
+                .then(if (flattenArtwork) Modifier.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                } else Modifier)
         }
         // Publish the actual morph, including drag/predictive back and cancelled gestures.
         // The shell blurs its own page layers so shared artwork/metadata stay sharp.
@@ -510,7 +522,13 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             // Full content keeps its final measurement during the morph; only the container changes.
             Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(screenWidth, screenHeight)) {
                 Box(Modifier.fillMaxSize()) {
+                    val weatherScene = if (appearance.weatherSettings.enabled) {
+                        rememberPlayerWeather(appearance.weatherSettings,
+                            open && foreground && !gesturing && !shareActive && backgroundVisible,
+                            effectivePlayerDark, playerBaseColor)
+                    } else null
                     PlayerThemeBackground(song.artwork, coverPalette, appearance, lyricProgress.value.coerceIn(0f, 1f),
+                        weatherScene = weatherScene,
                         animate = open && foreground && !gesturing && !shareActive,
                         queueBlend = queueBlend.value.coerceIn(0f, 1f),
                         spatialTilt = if (appearance.spatialLyrics && lyricProgress.value > 0f) {
@@ -527,8 +545,12 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                         useOklab = colorStyle.isOklab,
                         oklabPaletteIndex = colorStyle.palette,
                         seed = coverSeed)
-                    CompositionLocalProvider(LocalPlayerSurfaceStyle provides surfaceStyle) {
+                    CompositionLocalProvider(
+                        LocalPlayerSurfaceStyle provides surfaceStyle,
+                        LocalControlRain provides weatherScene.takeIf { open && !compactOpen && !shareActive && backgroundVisible },
+                    ) {
                     FullPlayer(model, lyricProgress.value, expansion = morphProgress, miniColor = miniColor, miniSwipe = miniSwipeOffset.value + miniDrag.horizontalOffset,
+                        weatherScene = weatherScene,
                         miniWidth = miniWidth, miniHeight = miniHeight,
                         miniControlClearance = 110.dp - 50.dp * dock,
                         appearance = appearance, active = open && foreground && !shareActive, controlsUnobscured = !actionsBusy && !lyricMenuOpen && !shareActive,
@@ -651,13 +673,13 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             LocalAppUiStyle provides AppUiStyle.ONE,
             LocalAuraOneUiPalette provides oneSheetPalette,
         ) {
-            PlayerActionsSheet(model, actionsOpen, lyricSizeInMoreSheet = appearance.lyricSizeInMoreSheet,
+            PlayerActionsSheet(model, actionsOpen, appearance = appearance,
                 dismiss = { actionsOpen = false }, openPage = openPage, closePlayer = { onOpenChange(false) },
                 onBusy = { actionsBusy = it }, expressive = activeExpressive)
         }
     } else {
         CompositionLocalProvider(LocalDialogBackdrop provides playerBackdrop) {
-            PlayerActionsSheet(model, actionsOpen, lyricSizeInMoreSheet = appearance.lyricSizeInMoreSheet,
+            PlayerActionsSheet(model, actionsOpen, appearance = appearance,
                 dismiss = { actionsOpen = false }, openPage = openPage, closePlayer = { onOpenChange(false) },
                 onBusy = { actionsBusy = it }, expressive = activeExpressive)
         }
@@ -666,6 +688,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
 
 @Composable
 private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<Float>,
+                       weatherScene: WeatherScene?,
                        appearance: NowPlayingConfig, active: Boolean, controlsUnobscured: Boolean,
                        spatialTilt: State<Offset>,
                        mixVisual: btm.m.auraplayer.auramix.AuraMixVisualTransition?,
@@ -842,6 +865,17 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
                 onQueue = onQueue,
                 onQualityMenuExpanded = onQualityMenuExpandedCb,
                 onDragActiveChange = onDragActiveChangeCb,
+            )
+        }
+
+        if (weatherScene != null) {
+            val reveal = m.alpha * (1f - p) * (1f - queueBlend.coerceIn(0f, 1f)) * shareChromeAlpha
+            val coverTop = lerp(m.miniCoverY, m.immGeom?.coverY ?: m.targetCoverY, m.e)
+            val coverHeight = lerp(m.miniCoverSize, m.immGeom?.coverHeight ?: m.fullCoverSize, m.e)
+            CustomWeatherOverlay(
+                weatherScene, foreground = true, reveal = reveal,
+                coverTop = coverTop / m.h, coverHeight = coverHeight / m.h,
+                glass = m.glassCardRect.takeIf { chromeVisible },
             )
         }
 
@@ -2014,7 +2048,7 @@ private fun FullPlayerChromeAndLyricsLayer(
             m.w < 330.dp -> 14f
             else -> 26f
         }
-        val effectiveLyricScale = model.lyricSize.scale * when {
+        val effectiveLyricScale = model.playerLyricScale * when {
             landscapeGeom != null && landscapeGeom.rightPaneWidth < 360.dp -> (landscapeGeom.rightPaneWidth.value / 370f).coerceIn(0.76f, 1f)
             !m.landscape && m.w < 330.dp -> (m.w.value / 345f).coerceIn(0.76f, 1f)
             else -> 1f
@@ -2089,7 +2123,7 @@ private fun FullPlayerChromeAndLyricsLayer(
                                 horizontalPaddingDp = lyricHorizontalPadDp,
                                 bgTextScale = bgLyricScale,
                             )
-                            it.position(model.position, model.playing)
+                            it.position(model.position, model.playing, model.playbackSpeed)
                             it.onSeek = model::seekTo
                             it.onLongPress = { index -> openSharePage(index, it.rowBoundsInWindow(index)?.toComposeRect(), it.viewportBoundsInWindow().toComposeRect()) }
                             it.keepScreenOn = appearance.keepLyricsAwake && active && lyricsOpen
@@ -3181,6 +3215,7 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
         Box(
             Modifier
                 .then(if (adaptIrregular) Modifier.fitCoverAspectRatio(coverAspectRatio) else Modifier.fillMaxSize())
+                .rainContact(corner = maxOf(radius, topEndRadius), cover = true)
                 .then(if (onClick == null) Modifier else Modifier.playerSurfaceClick(onClick, coverShape))
                 .then(featherMask),
             contentAlignment = Alignment.Center,
@@ -3783,7 +3818,13 @@ internal fun PlayerButton(
 ) {
     Box(Modifier.size(touchSize).clip(RoundedCornerShape(50)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Image(painterResource(icon), null, Modifier.size(iconSize * PlayerIconScale), colorFilter = ColorFilter.tint(color))
+        val image = Modifier.size(iconSize * PlayerIconScale)
+        val wetImage = when (icon) {
+            R.drawable.ic_player_previous, R.drawable.ic_player_play,
+            R.drawable.ic_player_pause, R.drawable.ic_player_next -> image.rainContact(icon = icon)
+            else -> image
+        }
+        Image(painterResource(icon), null, wetImage, colorFilter = ColorFilter.tint(color))
     }
 }
 
@@ -3793,7 +3834,7 @@ private fun PillSlider(value: Float, label: String, modifier: Modifier, onChange
                        inkColor: Color = LocalPlayerSurfaceStyle.current.activeInk) {
     val isDark = LocalPlayerSurfaceStyle.current.isDark
     val change by rememberUpdatedState(onChange); val finish by rememberUpdatedState(onFinished)
-    Canvas(modifier.semantics {
+    Canvas(modifier.rainContact(track = 8.dp).semantics {
         contentDescription = label; progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
         if (enabled) setProgress { change(it.coerceIn(0f, 1f)); finish(); true } else disabled()
     }.pointerInput(enabled) {

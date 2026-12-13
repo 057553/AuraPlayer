@@ -2,6 +2,7 @@
 package btm.m.auraplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -14,8 +15,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,7 +65,13 @@ internal fun LyricReaderPreferences.fixedBackgroundColor(): Color? {
 internal fun Color.lyricReaderInk(): Color = if (luminance() > .179f) Color.Black else Color.White
 
 @Composable
-internal fun LyricReaderPage(model: AuraViewModel, key: String, back: () -> Unit, isActive: Boolean) {
+internal fun LyricReaderPage(
+    model: AuraViewModel,
+    key: String,
+    back: () -> Unit,
+    isActive: Boolean,
+    openShare: () -> Unit,
+) {
     val preferences = model.lyricReaderPreferences
     val style = preferences.backgroundStyle
     val song = model.songForLyrics(android.net.Uri.decode(key))
@@ -88,10 +100,10 @@ internal fun LyricReaderPage(model: AuraViewModel, key: String, back: () -> Unit
             ),
             textStyles = MiuixTheme.textStyles,
         ) {
-            LyricReaderContent(model, song, back, style, solidColor, isActive)
+            LyricReaderContent(model, song, back, style, solidColor, isActive, openShare)
         }
     } else {
-        LyricReaderContent(model, song, back, style, null, isActive)
+        LyricReaderContent(model, song, back, style, null, isActive, openShare)
     }
 }
 
@@ -103,6 +115,7 @@ private fun LyricReaderContent(
     backgroundStyle: LyricReaderBackgroundStyle,
     solidColor: Color?,
     isActive: Boolean,
+    openShare: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val solidInk = solidColor?.lyricReaderInk()
@@ -233,8 +246,13 @@ private fun LyricReaderContent(
             }
             if (loading && resolved == null) item("loading") { Text(tr("lyrics_loading", "正在获取歌词…"), color = supportingColor) }
             else if (lines.isEmpty()) item("empty") { Text(tr("lyrics_empty", "暂无歌词"), color = supportingColor) }
-            else itemsIndexed(lines, key = { index, line -> "${line.start}-$index" }) { _, line ->
-                LyricReaderLine(line, showTranslation, showPronunciation, fontScale, solidInk)
+            else itemsIndexed(lines, key = { index, line -> "${line.start}-$index" }) { index, line ->
+                LyricReaderLine(line, showTranslation, showPronunciation, fontScale, solidInk) {
+                    if (isActive) {
+                        model.prepareLyricShareFromReader(song, lines, index)
+                        openShare()
+                    }
+                }
             }
         }
     }
@@ -285,9 +303,35 @@ private fun LyricReaderBlurredCover(artwork: String, modifier: Modifier) {
 }
 
 @Composable
-private fun LyricReaderLine(line: LyricLine, translation: Boolean, pronunciation: Boolean, fontScale: Float, solidInk: Color?) {
+private fun LyricReaderLine(
+    line: LyricLine,
+    translation: Boolean,
+    pronunciation: Boolean,
+    fontScale: Float,
+    solidInk: Color?,
+    onLongPress: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val haptics = LocalHapticFeedback.current
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val selectLyricsLabel = tr("select_lyrics_to_share", "选择歌词")
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                onLongClick(label = selectLyricsLabel) {
+                    onLongPress()
+                    true
+                }
+            }
+            .pointerInput(haptics) {
+                detectTapGestures(onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnLongPress()
+                })
+            }
+            .padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Text(
             line.text,
             fontSize = (19 * fontScale).sp,

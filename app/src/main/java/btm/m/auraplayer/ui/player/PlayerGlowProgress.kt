@@ -215,8 +215,11 @@ internal fun GlowProgressSlider(
     val displayed = if (dragging) dragFraction else valueState
 
     val hdrPeakGain = if (enabled) LocalHdrControlPeakGain.current else 1f
+    val rainTrack = if (style == GlowProgressStyle.ONE) {
+        modifier.rainContact(track = 4.5.dp, waveThumb = oneThumbRadius)
+    } else modifier.rainContact(track = hyperThickness)
     Canvas(
-        modifier = modifier.playerScrubGesture(
+        modifier = rainTrack.playerScrubGesture(
             enabled = enabled,
             displayedValue = displayed,
             label = label,

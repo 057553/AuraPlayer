@@ -1205,6 +1205,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "interface_elements" -> tr("interface_elements", "界面元素")
         "icon_catalog" -> tr("icon_catalog", "图标")
         "performance_monitor" -> tr("performance_monitor", "性能监控")
+        "app_logs" -> tr("app_logs", "运行日志")
         "software_update" -> tr("software_update", "软件更新")
         "update_log" -> tr("update_log", "更新日志")
         "donate" -> tr("donate", "捐赠")
@@ -1231,7 +1232,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         return
     }
     if (page == "lyrics") {
-        LyricReaderPage(model, route.substringAfter(':'), back, isActive)
+        LyricReaderPage(model, route.substringAfter(':'), back, isActive, openShare = { open("lyricShare") })
         return
     }
     if (page == "lyric_bookmarks") {
@@ -1257,6 +1258,14 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     }
     if (page == "llm_raw_output_history") {
         LlmRawOutputHistoryPage(
+            model = model,
+            back = back,
+            isActive = isActive,
+        )
+        return
+    }
+    if (page == "app_logs") {
+        AppLogPage(
             model = model,
             back = back,
             isActive = isActive,
@@ -1693,7 +1702,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "song_credits" -> route.substringAfter(':').toLongOrNull()?.let { songId ->
                 SongCreditsPage(songId, model, contentPadding)
             }
-            "now_playing_settings" -> NowPlayingSettingsPage(contentPadding, open)
+            "now_playing_settings" -> NowPlayingSettingsPage(contentPadding, open, model.current?.artwork.orEmpty())
             "lyrics_settings" -> LyricsSettingsPage(contentPadding, open, model.lyricReaderPreferences)
             "floating_lyrics" -> FloatingLyricsSettingsPage(contentPadding, open)
             "island_lyrics" -> HyperIslandLyricsSettingsPage(contentPadding)

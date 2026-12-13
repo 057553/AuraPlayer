@@ -1,17 +1,23 @@
 package btm.m.auraplayer.ui.player
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.data.creditedArtists
 import btm.m.auraplayer.data.isQq
 import btm.m.auraplayer.data.netease
-import btm.m.auraplayer.lyrics.LyricSize
+import btm.m.auraplayer.lyrics.*
 import btm.m.auraplayer.playback.*
 import btm.m.auraplayer.ui.*
 import top.yukonga.miuix.kmp.basic.*
@@ -27,13 +33,17 @@ import top.yukonga.miuix.kmp.icon.symbol.SearchDevice
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 internal fun PlayerActionsSheet(
     model: AuraViewModel,
     show: Boolean,
-    lyricSizeInMoreSheet: Boolean,
+    appearance: NowPlayingConfig,
     dismiss: () -> Unit,
     openPage: (String) -> Unit,
     closePlayer: () -> Unit,
@@ -163,24 +173,73 @@ internal fun PlayerActionsSheet(
                     }),
                     expressive = effectiveExpressive,
                 )
-                val speeds = listOf(.5f, .75f, 1f, 1.5f, 2f, 3f)
-                SheetDropdown(MiuixIcons.Symbol.SearchDevice.toImageVector(), tr("playback_speed", "倍速播放"), speedText(model.playbackSpeed),
-                    DropdownEntry(speeds.map { speed -> DropdownItem(speedText(speed), selected = speed == model.playbackSpeed, onClick = { model.changePlaybackSpeed(speed) }) }),
-                    expressive = effectiveExpressive)
-                if (lyricSizeInMoreSheet) {
-                    SheetDropdown(
+                SheetMultiplierPage(
+                    icon = MiuixIcons.Symbol.SearchDevice.toImageVector(),
+                    title = tr("playback_speed", "倍速播放"),
+                    summary = if (model.usesCustomPlaybackSpeed) multiplierText(model.playbackSpeed) else speedText(model.playbackSpeed),
+                    expressive = effectiveExpressive,
+                ) {
+                    AuraSheetListCard {
+                        for (speed in PLAYBACK_SPEED_PRESETS) {
+                            MochiSheetListRow(
+                                title = speedText(speed),
+                                checked = !model.usesCustomPlaybackSpeed && speed == model.playbackSpeed,
+                                onClick = { model.changePlaybackSpeed(speed, custom = false) },
+                            )
+                        }
+                        MochiSheetListRow(
+                            title = tr("custom", "自定义"),
+                            checked = model.usesCustomPlaybackSpeed,
+                            onClick = model::selectCustomPlaybackSpeed,
+                        )
+                    }
+                    BlurAnimatedVisibility(model.usesCustomPlaybackSpeed, label = "custom-playback-speed") {
+                        var draft by remember(model.playbackSpeed) { mutableFloatStateOf(model.playbackSpeed) }
+                        SheetMultiplierCard(
+                            title = tr("playback_speed", "倍速播放"),
+                            value = draft,
+                            range = PLAYBACK_SPEED_RANGE,
+                            defaultValue = DEFAULT_PLAYBACK_SPEED,
+                            onChange = { draft = it },
+                            onChangeFinished = { model.changePlaybackSpeed(draft, custom = true) },
+                            onReset = { model.changePlaybackSpeed(DEFAULT_PLAYBACK_SPEED, custom = true) },
+                        )
+                    }
+                }
+                if (appearance.lyricSizeInMoreSheet) {
+                    SheetMultiplierPage(
                         icon = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
                         title = tr("lyrics_size", "歌词大小"),
-                        summary = lyricSizeLabel(model.lyricSize),
-                        entry = DropdownEntry(LyricSize.entries.map { size ->
-                            DropdownItem(
-                                lyricSizeLabel(size),
-                                selected = size == model.lyricSize,
-                                onClick = { model.changeLyricSize(size) },
-                            )
-                        }),
+                        summary = if (model.usesCustomLyricScale) multiplierText(model.customLyricScale) else lyricSizeLabel(model.lyricSize),
                         expressive = effectiveExpressive,
-                    )
+                    ) {
+                        SheetLyricSizePreview(model.playerLyricScale, appearance, effectiveExpressive)
+                        AuraSheetListCard {
+                            for (size in LyricSize.entries) {
+                                MochiSheetListRow(
+                                    title = lyricSizeLabel(size),
+                                    checked = !model.usesCustomLyricScale && size == model.lyricSize,
+                                    onClick = { model.changeLyricSize(size) },
+                                )
+                            }
+                            MochiSheetListRow(
+                                title = tr("custom", "自定义"),
+                                checked = model.usesCustomLyricScale,
+                                onClick = { model.changeCustomLyricScale(model.customLyricScale) },
+                            )
+                        }
+                        BlurAnimatedVisibility(model.usesCustomLyricScale, label = "custom-lyric-size") {
+                            SheetMultiplierCard(
+                                title = tr("lyrics_size", "歌词大小"),
+                                value = model.customLyricScale,
+                                range = CUSTOM_LYRIC_SCALE_RANGE,
+                                defaultValue = DEFAULT_CUSTOM_LYRIC_SCALE,
+                                onChange = model::changeCustomLyricScale,
+                                onChangeFinished = {},
+                                onReset = { model.changeCustomLyricScale(DEFAULT_CUSTOM_LYRIC_SCALE) },
+                            )
+                        }
+                    }
                 }
                 MochiSheetListRow(
                     title = tr("view_lyrics", "查看歌词"),
@@ -204,6 +263,103 @@ internal fun PlayerActionsSheet(
         )
     }
 
+}
+
+@Composable
+private fun SheetMultiplierPage(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expressive: PlayerExpressiveColors?,
+    content: @Composable () -> Unit,
+) {
+    MochiSheetPageLink(
+        title = title,
+        enabled = true,
+        anchor = { onClick, enabled ->
+            SheetActionRow(icon, title, summary, enabled = enabled, expressive = expressive, onClick = onClick)
+        },
+    ) { content() }
+}
+
+@Composable
+private fun SheetMultiplierCard(
+    title: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    onChange: (Float) -> Unit,
+    onChangeFinished: () -> Unit,
+    onReset: () -> Unit,
+) {
+    AuraSheetListCard {
+        Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+            EditableSliderPreference(
+                title = title,
+                value = value,
+                valueText = multiplierText(value),
+                valueRange = range,
+                steps = 0,
+                defaultValue = defaultValue,
+                onValueChange = { onChange((it * 100f).roundToInt() / 100f) },
+                onValueChangeFinished = onChangeFinished,
+            )
+            MochiButton(
+                onClick = onReset,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                style = MochiButtonStyle.Tonal,
+            ) { MochiText(tr("恢复默认数值", "恢复默认数值")) }
+        }
+    }
+}
+
+@Composable
+private fun SheetLyricSizePreview(
+    scale: Float,
+    appearance: NowPlayingConfig,
+    expressive: PlayerExpressiveColors?,
+) {
+    val previewScale = scale * .8f
+    val mainScale = previewScale * lyricScaleMultiplier(appearance.mainLyricScalePercent)
+    val secondaryScale = previewScale * lyricScaleMultiplier(appearance.bgLyricScalePercent)
+    val foreground = expressive?.onSurface ?: sheetForeground()
+    val spec = lyricThemeSpec(appearance.lyricTheme)
+    AuraSheetListCard {
+        Column(
+            Modifier.fillMaxWidth()
+                .height(168.dp)
+                .verticalScroll(rememberScrollState())
+                .horizontalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp, androidx.compose.ui.Alignment.CenterVertically),
+        ) {
+            if (mainScale > 0f) {
+                MochiText(
+                    tr("lyric_size_preview_original", "「こんな歌あったね」って\n出会いを数えられるように"),
+                    color = foreground,
+                    style = TextStyle(
+                        fontSize = (PLAYER_MAIN_LYRIC_SP * mainScale).sp,
+                        lineHeight = (PLAYER_MAIN_LYRIC_SP * mainScale * 1.2f).sp,
+                        fontWeight = FontWeight(spec.mainWeight),
+                    ),
+                )
+            }
+            if (secondaryScale > 0f) {
+                val size = PLAYER_SECONDARY_LYRIC_SP * secondaryScale
+                val pronunciation = tr("lyric_size_preview_pronunciation", "“Konna uta atta ne” tte,\ndeai o kazoerareru yō ni")
+                val translation = tr("lyric_size_preview_translation", "愿我们能说着「有过这样一首歌呢」\n细数每一次相遇")
+                MochiText(
+                    text = "$pronunciation\n$translation",
+                    color = foreground.copy(alpha = .75f),
+                    style = TextStyle(
+                        fontSize = size.sp,
+                        lineHeight = (size * 1.25f).sp,
+                        fontWeight = FontWeight(spec.subWeight),
+                    ),
+                )
+            }
+        }
+    }
 }
 
 internal fun qualityDropdownItems(
@@ -238,3 +394,4 @@ internal fun cloudDownloadText(value: CloudQuality, song: btm.m.auraplayer.data.
 }
 private fun timerText(ms: Long) = "${(ms + 999) / 60_000}:${((ms + 999) / 1000 % 60).toString().padStart(2, '0')}"
 private fun speedText(speed: Float) = speed.toString().removeSuffix(".0") + "×"
+private fun multiplierText(value: Float) = String.format(Locale.US, "%.2f×", value)

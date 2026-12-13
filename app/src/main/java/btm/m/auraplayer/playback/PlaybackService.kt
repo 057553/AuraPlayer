@@ -59,6 +59,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -73,6 +74,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var session: MediaSession? = null
+    private var colorOsLyricsPlayer: ColorOsLyricsPlayer? = null
+    private var colorOsLyricsJob: kotlinx.coroutines.Job? = null
+    private var colorOsLyricsGeneration = 0L
     private var lastAppliedLyricsButtonActive: Boolean? = null
     private var playerInstance: ExoPlayer? = null
     private var transportInstance: btm.m.auraplayer.audio.FadingPlayer? = null
@@ -246,6 +250,7 @@ class PlaybackService : MediaSessionService() {
                     notifyAuraSingTrack(app, player)
                     scrobbleTracker.onMediaItemTransition(player)
                     profileTracker.onMediaItemTransition(player)
+                    updateColorOsLyrics(player)
                 }
                 if (events.containsAny(
                         androidx.media3.common.Player.EVENT_PLAYBACK_STATE_CHANGED,
@@ -312,12 +317,14 @@ class PlaybackService : MediaSessionService() {
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
         }
-        session = MediaSession.Builder(this, transport)
+        colorOsLyricsPlayer = ColorOsLyricsPlayer(transport)
+        session = MediaSession.Builder(this, colorOsLyricsPlayer!!)
             .setSessionActivity(activity)
             .setBitmapLoader(bitmapLoader)
             .setCallback(sessionCallback)
             .setMediaButtonPreferences(buildMediaButtonPreferences(initialLyricsActive))
             .build()
+        updateColorOsLyrics(player)
         app.floatingLyricsController.notifyPlaybackChanged()
         app.hyperIslandLyricsController.notifyPlaybackChanged()
         WidgetUpdateCoordinator.requestUpdate(this)
@@ -657,6 +664,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
     override fun onDestroy() {
+        colorOsLyricsJob?.cancel()
+        colorOsLyricsJob = null
+        colorOsLyricsPlayer = null
         neteaseScrobble?.flushOnStop()
         neteaseScrobble = null
         listeningProfile?.flushOnStop()
@@ -686,6 +696,34 @@ class PlaybackService : MediaSessionService() {
 
     private fun trackKey(item: MediaItem?): String =
         item?.let { it.mediaId.ifBlank { it.localConfiguration?.uri?.toString().orEmpty() } }.orEmpty()
+
+    /** Resolves the active song's timed lyrics and publishes them through the platform session. */
+    private fun updateColorOsLyrics(player: androidx.media3.common.Player) {
+        val item = player.currentMediaItem
+        val mediaId = item?.mediaId?.takeIf(String::isNotBlank)
+        colorOsLyricsJob?.cancel()
+        colorOsLyricsGeneration++
+        val generation = colorOsLyricsGeneration
+        colorOsLyricsPlayer?.publish(mediaId, null)
+        if (item == null || mediaId == null) return
+        val song = mediaItemToSong(item)
+        val app = application as? AuraApplication ?: return
+        colorOsLyricsJob = serviceScope.launch {
+            runCatching {
+                app.lyricsRepository.resolveLyrics(song).collect { resolved ->
+                    if (generation != colorOsLyricsGeneration) return@collect
+                    val lines = resolved.select(playbackPreferences.translationSource)
+                    colorOsLyricsPlayer?.publish(mediaId, ColorOsLyrics.payload(song, lines))
+                }
+            }.onFailure {
+                if (generation == colorOsLyricsGeneration) colorOsLyricsPlayer?.publish(mediaId, null)
+            }
+        }
+    }
+
+    internal fun refreshColorOsLyrics() {
+        playerInstance?.let(::updateColorOsLyrics)
+    }
 
     private fun notifyAuraSingTrack(app: AuraApplication, player: androidx.media3.common.Player) {
         val item = player.currentMediaItem

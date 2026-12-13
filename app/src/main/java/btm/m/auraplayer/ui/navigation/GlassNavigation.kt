@@ -57,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -115,6 +114,7 @@ import com.kyant.backdrop.drawBackdrop
 import btm.m.auraplayer.ui.drawLiquidGlassBackdrop
 import btm.m.auraplayer.ui.hdrGlassHighlight
 import btm.m.auraplayer.ui.liquidNavigationSurfaceTint
+import btm.m.auraplayer.ui.materialElevationShadow
 import btm.m.auraplayer.ui.rememberMochiNavigationBackdrop
 import btm.m.auraplayer.ui.softGlassSurface
 import btm.m.auraplayer.ui.usesMochiGlass
@@ -609,6 +609,7 @@ private fun TrailingActionButton(
             backdrop = backdrop,
             followAppGlassMaterial = false,
             useMochi = style.followsLiquidGlassVersion,
+            shadowMaterial = material,
             shape = { CircleShape },
             effects = {
                 vibrancy()
@@ -649,12 +650,11 @@ private fun TrailingActionButton(
     }
     val floatingShadowModifier = if (floating && (!softBackdropShadow || !useEffects)) {
         val shadowColor = Color.Black.copy(alpha = if (softBackdropShadow) 0.1f else 0.35f)
-        Modifier.shadow(
-            elevation = if (softBackdropShadow) 2.dp else 6.dp,
+        Modifier.materialElevationShadow(
             shape = CircleShape,
-            clip = false,
-            ambientColor = shadowColor,
-            spotColor = shadowColor,
+            elevation = if (softBackdropShadow) 2.dp else 6.dp,
+            color = shadowColor,
+            material = material,
         )
     } else Modifier
     Box(
@@ -816,6 +816,7 @@ private fun HyperNavigation(
                         followAppGlassMaterial = false,
                         shape = { standardBarShape },
                         useMochi = dockedLiquidGlass,
+                        shadowMaterial = recipe,
                         effects = {
                             vibrancy()
                             blur(materialBlurRadius * if (dockedLiquidGlass) recipe.blur / 100f else 1f)
@@ -1081,12 +1082,11 @@ private fun HyperFloatingNavigationBar(
                         scaleY = deformation
                     }
                 }
-                .then(if (suppressShadow || (softBackdropShadow && advancedMaterial)) Modifier else Modifier.shadow(
-                    elevation = if (softBackdropShadow) 2.dp else 6.dp,
+                .then(if (suppressShadow || (softBackdropShadow && advancedMaterial)) Modifier else Modifier.materialElevationShadow(
                     shape = capsule,
-                    clip = false,
-                    ambientColor = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
-                    spotColor = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
+                    elevation = if (softBackdropShadow) 2.dp else 6.dp,
+                    color = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
+                    material = material,
                 ))
                 .then(
                     if (advancedMaterial && softGlass) {
@@ -1102,6 +1102,7 @@ private fun HyperFloatingNavigationBar(
                             backdrop = backdrop,
                             followAppGlassMaterial = false,
                             useMochi = false,
+                            shadowMaterial = material,
                             shape = { capsule },
                             effects = {
                                 vibrancy()
@@ -1772,6 +1773,7 @@ private fun LiquidBottomTabs(
                                 backdrop = backdrop,
                                 followAppGlassMaterial = false,
                                 useMochi = false,
+                                shadowMaterial = material,
                                 shape = { cornerShape },
                                 exportedBackdrop = materialBackdrop,
                                 effects = {
@@ -1790,7 +1792,7 @@ private fun LiquidBottomTabs(
                                 onDrawSurface = { drawRect(containerColor.copy(alpha = material.alpha(containerColor.alpha))) }
                             )
                         } else {
-                            (if (suppressShadow) Modifier else Modifier.shadow(6.dp, cornerShape, clip = false))
+                            (if (suppressShadow) Modifier else Modifier.materialElevationShadow(cornerShape, 6.dp, Color.Black, material))
                                 .clip(cornerShape)
                                 .background(solidContainer, cornerShape)
                         }
@@ -1846,6 +1848,7 @@ private fun LiquidBottomTabs(
                             backdrop = rememberCombinedBackdrop(materialBackdrop, tabsBackdrop),
                             followAppGlassMaterial = false,
                             useMochi = false,
+                            shadowMaterial = material,
                             shape = { cornerShape },
                             effects = {
                                 val progress = dragAnimation.pressProgress

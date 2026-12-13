@@ -26,14 +26,8 @@ class EffectsRenderersFactory(
     }
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink {
-        val defaultSink = DefaultAudioSink.Builder(context)
-            .setEnableFloatOutput(true)
-            .setEnableAudioOutputPlaybackParameters(true)
-            .setAudioOutputProvider(AudioTrackAudioOutputProvider.Builder(context)
-                .setAudioTrackBufferSizeProvider(EffectsAudioBufferSizeProvider()).build())
-            .build()
         val usbSink = UsbExclusiveAudioSink(
-            delegate = defaultSink,
+            delegate = PlaybackSpeedAudioSink(context),
             context = context,
             isExclusiveEnabled = { store.usbExclusiveEnabled },
             bufferMsProvider = { store.usbBufferDurationMs },

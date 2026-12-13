@@ -170,21 +170,25 @@ internal suspend fun HdrCoverSource.loadOriginal(context: Context, candidates: L
     }
 
 /** Encodes a freshly decoded export bitmap owned by the caller. */
-internal fun HdrCoverArtwork.encodeJpeg(hdr: Boolean): ByteArray {
+internal fun HdrCoverArtwork.encodeJpeg(hdr: Boolean): ByteArray =
+    bitmap.encodeGainmapJpeg(gain.takeIf { hdr })
+
+/** Encodes a JPEG and verifies that Android preserved the optional gain map. */
+internal fun Bitmap.encodeGainmapJpeg(gain: HdrCoverGain?): ByteArray {
     if (Build.VERSION.SDK_INT >= 34) {
-        bitmap.gainmap = if (hdr) bitmap.buildGainmap(gain) else null
-    } else if (hdr) {
+        gainmap = gain?.let { buildGainmap(it) }
+    } else if (gain != null) {
         throw IOException("Could not create the HDR artwork")
     }
     val output = ByteArrayOutputStream()
-    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 96, output)) throw IOException("Could not encode artwork JPEG")
+    if (!compress(Bitmap.CompressFormat.JPEG, 96, output)) throw IOException("Could not encode artwork JPEG")
     val bytes = output.toByteArray()
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth != bitmap.width || bounds.outHeight != bitmap.height) {
+    if (bounds.outWidth != width || bounds.outHeight != height) {
         throw IOException("JPEG encoder did not preserve the source dimensions")
     }
-    if (hdr && Build.VERSION.SDK_INT >= 34) {
+    if (gain != null && Build.VERSION.SDK_INT >= 34) {
         val options = BitmapFactory.Options().apply {
             inSampleSize = Integer.highestOneBit((maxOf(bounds.outWidth, bounds.outHeight) / 512).coerceAtLeast(1))
         }

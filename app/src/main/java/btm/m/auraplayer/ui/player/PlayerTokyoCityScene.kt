@@ -2,19 +2,18 @@
 package btm.m.auraplayer.ui.player
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import btm.m.auraplayer.playback.TokyoSceneLandmark
 import btm.m.auraplayer.playback.TokyoSceneTime
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
@@ -77,12 +76,9 @@ internal data class TokyoWalkBlend(
 }
 
 internal data class CityWalkBillboardStyle(
-    val districtTag: String,
     val wallTiltYDeg: Float,
     val wallTiltXDeg: Float,
     val pitchBiasDeg: Float,
-    val accentArgb: Int,
-    val secondaryAccentArgb: Int,
     val strideCadence: Float,
 )
 
@@ -180,33 +176,10 @@ internal fun resolveCityWalkBillboardStyle(
         blend.asakusa * 3.5f +
         blend.odaiba * 2.5f
 
-    val accentColor = Color(
-        red = (blend.shibuya * 0.36f + blend.shinjuku * 1.0f + blend.tokyoTower * 1.0f + blend.asakusa * 0.96f + blend.odaiba * 0.42f).coerceIn(0f, 1f),
-        green = (blend.shibuya * 0.86f + blend.shinjuku * 0.42f + blend.tokyoTower * 0.62f + blend.asakusa * 0.40f + blend.odaiba * 0.82f).coerceIn(0f, 1f),
-        blue = (blend.shibuya * 1.0f + blend.shinjuku * 0.68f + blend.tokyoTower * 0.34f + blend.asakusa * 0.32f + blend.odaiba * 1.0f).coerceIn(0f, 1f),
-    )
-    val secColor = Color(
-        red = (blend.shibuya * 1.0f + blend.shinjuku * 0.38f + blend.tokyoTower * 1.0f + blend.asakusa * 1.0f + blend.odaiba * 1.0f).coerceIn(0f, 1f),
-        green = (blend.shibuya * 0.56f + blend.shinjuku * 0.94f + blend.tokyoTower * 0.86f + blend.asakusa * 0.80f + blend.odaiba * 0.66f).coerceIn(0f, 1f),
-        blue = (blend.shibuya * 0.74f + blend.shinjuku * 1.0f + blend.tokyoTower * 0.58f + blend.asakusa * 0.48f + blend.odaiba * 0.86f).coerceIn(0f, 1f),
-    )
-
-    val tag = when (blend.dominantLandmark) {
-        TokyoSceneLandmark.SHIBUYA_CROSSING -> "SHIBUYA · SCRAMBLE"
-        TokyoSceneLandmark.SHINJUKU_NEON -> "SHINJUKU · KABUKICHO"
-        TokyoSceneLandmark.TOKYO_TOWER -> "MINATO · TOKYO TOWER"
-        TokyoSceneLandmark.ASAKUSA_LANTERN -> "ASAKUSA · NAKAMISE"
-        TokyoSceneLandmark.ODAIBA_BAY -> "ODAIBA · RAINBOW BAY"
-        TokyoSceneLandmark.CITY_WALK -> "TOKYO · WALK"
-    }
-
     return CityWalkBillboardStyle(
-        districtTag = tag,
         wallTiltYDeg = tiltY,
         wallTiltXDeg = tiltX,
         pitchBiasDeg = pitchBias,
-        accentArgb = accentColor.toArgb(),
-        secondaryAccentArgb = secColor.toArgb(),
         strideCadence = timeSec * 1.48f,
     )
 }
@@ -218,8 +191,8 @@ private data class TokyoLightingKeyframe(
 
 // Luminous anime Cel-Shading keyframes (clean warm-ivory concrete, lavender-indigo shadows, crisp ink).
 private val KEYFRAME_NIGHT = TokyoLightingState(
-    zenithColor = Color(0xFF0A122C),
-    horizonColor = Color(0xFF23305A),
+    zenithColor = Color(0xFF08131F),
+    horizonColor = Color(0xFF416583),
     sunGlowColor = Color(0xFF7B98DC),
     facadeFrontDay = Color(0xFF293458),
     facadeSideDay = Color(0xFF1A2340),
@@ -227,10 +200,10 @@ private val KEYFRAME_NIGHT = TokyoLightingState(
     celShadowColor = Color(0xFF111832),
     rimHighlightColor = Color(0xFF9AC0FF),
     inkOutlineColor = Color(0xFF0D1226),
-    roadBaseColor = Color(0xFF13192D),
+    roadBaseColor = Color(0xFF101B29),
     towerOrangeColor = Color(0xFFC45238),
     towerWhiteColor = Color(0xFF6B7BA0),
-    towerGlowColor = Color(0xFFFFA85C),
+    towerGlowColor = Color(0xFFFFBE87),
     windowWarmColor = Color(0xFFFFDF9E),
     windowCoolColor = Color(0xFF8BE4FF),
     billboardAccentA = Color(0xFF5AE6FF),
@@ -245,8 +218,8 @@ private val KEYFRAME_NIGHT = TokyoLightingState(
 )
 
 private val KEYFRAME_DAWN = TokyoLightingState(
-    zenithColor = Color(0xFF283A6E),
-    horizonColor = Color(0xFFEA9C8E),
+    zenithColor = Color(0xFF344D73),
+    horizonColor = Color(0xFFFFB6A2),
     sunGlowColor = Color(0xFFFFC99C),
     facadeFrontDay = Color(0xFF9E8CA8),
     facadeSideDay = Color(0xFF565178),
@@ -272,8 +245,8 @@ private val KEYFRAME_DAWN = TokyoLightingState(
 )
 
 private val KEYFRAME_MORNING = TokyoLightingState(
-    zenithColor = Color(0xFF2B6BB0),
-    horizonColor = Color(0xFF92C2E6),
+    zenithColor = Color(0xFF246B83),
+    horizonColor = Color(0xFFBFD8D8),
     sunGlowColor = Color(0xFFFFF0CA),
     facadeFrontDay = Color(0xFFE0E5EE),
     facadeSideDay = Color(0xFF6B85AE),
@@ -299,8 +272,8 @@ private val KEYFRAME_MORNING = TokyoLightingState(
 )
 
 private val KEYFRAME_NOON = TokyoLightingState(
-    zenithColor = Color(0xFF2366AC),
-    horizonColor = Color(0xFF8CC0E6),
+    zenithColor = Color(0xFF226093),
+    horizonColor = Color(0xFF87BCD1),
     sunGlowColor = Color(0xFFFFF8E4),
     facadeFrontDay = Color(0xFFECEAE6),
     facadeSideDay = Color(0xFF6D88B3),
@@ -326,8 +299,8 @@ private val KEYFRAME_NOON = TokyoLightingState(
 )
 
 private val KEYFRAME_DUSK = TokyoLightingState(
-    zenithColor = Color(0xFF2B2259),
-    horizonColor = Color(0xFFEE7B60),
+    zenithColor = Color(0xFF252B54),
+    horizonColor = Color(0xFFF49A91),
     sunGlowColor = Color(0xFFFFA166),
     facadeFrontDay = Color(0xFF9A7B92),
     facadeSideDay = Color(0xFF42355D),
@@ -438,25 +411,20 @@ private fun lerpLighting(a: TokyoLightingState, b: TokyoLightingState, t: Float)
     )
 }
 
-internal data class TokyoFarTowerSpec(
-    val x: Float,
-    val z: Float,
-    val width: Float,
-    val height: Float,
-    val stepTier: Boolean,
-    val beaconPhase: Float,
-)
-
-internal class TokyoCityBlueprint {
-    val farTowers: List<TokyoFarTowerSpec> = listOf(
-        TokyoFarTowerSpec(-215f, 315f, 34f, 88f, stepTier = true, 0.7f),
-        TokyoFarTowerSpec(-162f, 295f, 32f, 114f, stepTier = true, 0.2f),
-        TokyoFarTowerSpec(-112f, 282f, 28f, 140f, stepTier = false, 1.4f),
-        TokyoFarTowerSpec(-66f, 304f, 34f, 98f, stepTier = true, 2.7f),
-        TokyoFarTowerSpec(68f, 290f, 32f, 128f, stepTier = true, 3.6f),
-        TokyoFarTowerSpec(116f, 276f, 34f, 148f, stepTier = false, 4.9f),
-        TokyoFarTowerSpec(168f, 302f, 34f, 112f, stepTier = true, 5.5f),
-        TokyoFarTowerSpec(222f, 316f, 36f, 92f, stepTier = false, 1.9f),
+// A slow dolly with a common horizon for the sky, waterfront and street planes.
+internal fun tokyoCamera(w: Float, h: Float, tilt: Offset, phase: Float, walk: TokyoWalkBlend): Camera3D {
+    val wide = smoothStep(0.72f, 1.6f, w / h)
+    val drift = phase * (2f * PI.toFloat() / 30f)
+    val height = 9f + walk.shibuya * 4.5f + walk.odaiba * 4f - walk.asakusa * 3.5f - walk.shinjuku * 2f
+    val focal = min(w * 0.85f, h * 0.79f)
+    return Camera3D(
+        x = 3.8f * tilt.x + 1.6f * sin(drift),
+        y = height + tilt.y * 0.86f + 0.18f * sin(drift * 2f),
+        z = -18f + sin(phase * (2f * PI.toFloat() / 50f)) * 4f,
+        sinYaw = 0f, cosYaw = 1f, sinPitch = 0f, cosPitch = 1f,
+        focal = focal,
+        halfW = w * (0.5f - wide * 0.12f) - tilt.x * h * 0.014f,
+        horizonY = h * (lerpF(0.625f, 0.595f, wide) + tilt.y * 0.018f),
     )
 }
 
@@ -465,167 +433,86 @@ internal fun drawTokyoCityscapeScene(
     lighting: TokyoLightingState,
     phase: Float,
     spatialTilt: Offset,
-    blend: Float,
     walkBlend: TokyoWalkBlend,
     drawFallbackSky: Boolean,
-    blueprint: TokyoCityBlueprint,
     scratch: TokyoRenderScratch,
 ) {
-    if (blend <= 0.01f) return
     val w = scope.size.width
     val h = scope.size.height
     if (w <= 1f || h <= 1f) return
-
-    // Adapt camera framing seamlessly between tall portrait phones (9:19.5 / 9:16)
-    // and wide landscape / split-pane viewports (16:9 / 19.5:9).
-    val aspect = (w / h).coerceIn(0.40f, 2.60f)
-    val landscapeMix = ((aspect - 0.85f) / 0.85f).coerceIn(0f, 1f)
-
-    val strideRad = phase * 1.48f * (2f * PI.toFloat())
-    val walkBobY = (abs(sin(strideRad)) - 0.5f) * 0.30f
-    val walkSwayX = cos(strideRad * 0.5f) * 0.36f
-
-    val camHeight = walkBlend.shibuya * 7.2f +
-        walkBlend.shinjuku * 4.5f +
-        walkBlend.tokyoTower * 5.2f +
-        walkBlend.asakusa * 3.9f +
-        walkBlend.odaiba * 6.2f + walkBobY
-
-    val yawBias = walkBlend.shinjuku * 0.024f - walkBlend.tokyoTower * 0.018f + walkBlend.odaiba * 0.022f
-    val horizonFrac = lerpF(0.47f, 0.495f, landscapeMix) + walkBlend.shinjuku * 0.015f
-    val horizonY = h * horizonFrac + spatialTilt.y * h * 0.042f + walkBobY * 3.8f
-
-    val yaw = -spatialTilt.x * 0.068f + yawBias
-    val pitch = spatialTilt.y * 0.036f - 0.014f
-    val baseFocal = lerpF(w * 1.12f, h * 1.32f, landscapeMix)
-    val focal = baseFocal * (1f + walkBlend.shinjuku * 0.05f - walkBlend.odaiba * 0.04f)
-
-    val cam = Camera3D(
-        x = spatialTilt.x * 7.5f + walkSwayX,
-        y = camHeight,
-        z = -18f,
-        sinYaw = sin(yaw),
-        cosYaw = cos(yaw),
-        sinPitch = sin(pitch),
-        cosPitch = cos(pitch),
-        focal = focal,
-        halfW = w * 0.5f,
-        horizonY = horizonY,
-    )
-
+    val cam = tokyoCamera(w, h, spatialTilt, phase, walkBlend)
+    val wide = smoothStep(0.72f, 1.6f, w / h)
     if (drawFallbackSky) {
-        drawSkyFallback(scope, lighting, horizonY, spatialTilt, blend)
+        scope.drawRect(Brush.verticalGradient(
+            0f to lighting.zenithColor,
+            cam.horizonY / h to lighting.horizonColor,
+            1f to lighting.roadBaseColor,
+        ))
     }
+    drawSkyline(scope, cam, scratch, lighting, phase, drawFallbackSky)
 
-    drawTokyoFarSkyline(scope, cam, scratch, lighting, phase, blend, blueprint.farTowers)
-
-    if (walkBlend.odaiba > 0.01f) {
-        drawOdaibaDistrict(scope, cam, scratch, lighting, phase, landscapeMix, blend * walkBlend.odaiba)
+    // Fade the assembled district as one layer. Per-window alpha during a
+    // dissolve makes the backs of buildings show through their front faces.
+    for (district in CITY_WALK_TOUR_ORDER) {
+        val weight = walkBlend.weightOf(district)
+        if (weight <= 0.001f) continue
+        val canvas = scope.drawContext.canvas
+        if (weight < 0.999f) {
+            scratch.dissolve.alpha = weight
+            canvas.saveLayer(Rect(Offset.Zero, scope.size), scratch.dissolve)
+        }
+        when (district) {
+            TokyoSceneLandmark.ODAIBA_BAY -> drawOdaibaDistrict(scope, cam, scratch, lighting, phase, wide, 1f)
+            TokyoSceneLandmark.SHIBUYA_CROSSING -> drawShibuyaDistrict(scope, cam, scratch, lighting, phase, wide, 1f)
+            TokyoSceneLandmark.SHINJUKU_NEON -> drawShinjukuDistrict(scope, cam, scratch, lighting, phase, wide, 1f)
+            TokyoSceneLandmark.TOKYO_TOWER -> drawTokyoTowerDistrict(scope, cam, scratch, lighting, phase, wide, 1f)
+            TokyoSceneLandmark.ASAKUSA_LANTERN -> drawAsakusaDistrict(scope, cam, scratch, lighting, phase, wide, 1f)
+            TokyoSceneLandmark.CITY_WALK -> Unit
+        }
+        if (weight < 0.999f) canvas.restore()
     }
-    if (walkBlend.tokyoTower > 0.01f) {
-        drawTokyoTowerDistrict(scope, cam, scratch, lighting, phase, landscapeMix, blend * walkBlend.tokyoTower)
-    }
-    if (walkBlend.asakusa > 0.01f) {
-        drawAsakusaDistrict(scope, cam, scratch, lighting, phase, landscapeMix, blend * walkBlend.asakusa)
-    }
-    if (walkBlend.shinjuku > 0.01f) {
-        drawShinjukuDistrict(scope, cam, scratch, lighting, phase, landscapeMix, blend * walkBlend.shinjuku)
-    }
-    if (walkBlend.shibuya > 0.01f) {
-        drawShibuyaDistrict(scope, cam, scratch, lighting, phase, landscapeMix, blend * walkBlend.shibuya)
-    }
-
-    drawAnimePetalsAndLightMotes(scope, lighting, phase, spatialTilt, blend)
-    drawTokyoAtmosphereVeil(scope, lighting, horizonY, blend)
+    drawTokyoAtmosphereVeil(scope, lighting, cam.horizonY)
 }
 
-private fun drawSkyFallback(
-    scope: DrawScope,
-    lighting: TokyoLightingState,
-    horizonY: Float,
-    tilt: Offset,
-    blend: Float,
-) {
-    val w = scope.size.width
-    val h = scope.size.height
-    scope.drawRect(
-        brush = Brush.verticalGradient(
-            0.0f to lighting.zenithColor.copy(alpha = blend),
-            (horizonY / h).coerceIn(0.25f, 0.75f) to lighting.horizonColor.copy(alpha = blend),
-            1.0f to lighting.roadBaseColor.copy(alpha = blend),
-        ),
-    )
-    val orbCenter = Offset(
-        x = w * (0.26f - tilt.x * 0.05f),
-        y = horizonY * lerpF(0.86f, 0.36f, lighting.daylight),
-    )
-    scope.drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(lighting.sunGlowColor.copy(alpha = 0.36f * blend), Color.Transparent),
-            center = orbCenter,
-            radius = min(w, h) * 0.42f,
-        ),
-        radius = min(w, h) * 0.42f,
-        center = orbCenter,
-    )
-}
-
-private fun drawTokyoFarSkyline(
+private fun drawSkyline(
     scope: DrawScope,
     cam: Camera3D,
     scratch: TokyoRenderScratch,
     lighting: TokyoLightingState,
     phase: Float,
-    blend: Float,
-    farTowers: List<TokyoFarTowerSpec>,
+    fallback: Boolean,
 ) {
-    // Aerial-perspective pastel silhouettes with subtle cel step split & atmospheric outline.
-    val celBody = lerp(
-        lighting.horizonColor,
-        lerp(Color(0xFF42547A), Color(0xFF1A2240), lighting.nightness),
-        0.52f + 0.34f * lighting.nightness,
-    ).copy(alpha = 0.76f * blend)
-    val celLitStrip = lerp(celBody, lighting.sunGlowColor, 0.18f * (0.3f + 0.7f * lighting.daylight))
-        .copy(alpha = 0.74f * blend)
-    val inkCol = lerp(lighting.inkOutlineColor, lighting.horizonColor, 0.56f).copy(alpha = 0.52f * blend)
-
-    for (tower in farTowers) {
-        val hw = tower.width * 0.5f
-        val ok = cam.projectPoint(tower.x - hw, 0f, tower.z, 0, scratch) &&
-            cam.projectPoint(tower.x + hw, 0f, tower.z, 1, scratch) &&
-            cam.projectPoint(tower.x + hw, tower.height, tower.z, 2, scratch) &&
-            cam.projectPoint(tower.x - hw, tower.height, tower.z, 3, scratch)
-        if (!ok) continue
-        fillQuad(scope, scratch, 0, 1, 2, 3, celBody)
-        // Lit side rim sliver facing sun
-        if (cam.projectPoint(tower.x - hw, 0f, tower.z, 4, scratch) &&
-            cam.projectPoint(tower.x - hw + tower.width * 0.24f, 0f, tower.z, 5, scratch) &&
-            cam.projectPoint(tower.x - hw + tower.width * 0.24f, tower.height, tower.z, 6, scratch) &&
-            cam.projectPoint(tower.x - hw, tower.height, tower.z, 7, scratch)
-        ) {
-            fillQuad(scope, scratch, 4, 5, 6, 7, celLitStrip)
+    val glass = lerp(lighting.facadeSideDay, lighting.horizonColor, 0.34f)
+    val edge = lerp(glass, lighting.sunGlowColor, 0.17f)
+    val windows = lighting.windowWarmColor.copy(alpha = 0.55f * lighting.cityLights)
+    val span = (scope.size.width / cam.focal * 10f).toInt().coerceIn(12, 50)
+    for (i in -span..span) {
+        val seed = (i * 73 + 4021) * (i * 17 + 99) and 255
+        val x = i * 19f
+        val z = 174f + seed % 27
+        val hw = 4.5f + seed % 6
+        val height = (12f + seed % 45) * if (abs(i) < 2) 0.53f else 1f
+        if (!cam.projectPoint(x - hw, height, z, 0, scratch) ||
+            !cam.projectPoint(x + hw, 0f, z, 1, scratch)) continue
+        val left = scratch.sx[0]
+        val right = scratch.sx[1]
+        if (right < 0f || left > scope.size.width) continue
+        val top = scratch.sy[0]
+        val bottom = scratch.sy[1]
+        val width = right - left
+        scope.drawRect(glass, Offset(left, top), Size(width, bottom - top))
+        scope.drawRect(edge, Offset(left, top), Size(width * 0.23f, bottom - top))
+        if (seed % 3 == 0) {
+            scope.drawRect(glass, Offset(left + width * 0.16f, top - width * 0.35f), Size(width * 0.64f, width * 0.36f))
+            val pulse = 0.55f + 0.4f * sin(phase * PI.toFloat() + i)
+            scope.drawCircle(Color(0xFFFF796E).copy(alpha = pulse * lighting.cityLights), width * 0.047f,
+                Offset(left + width * 0.22f, top - width * 0.38f))
         }
-        strokeQuad(scope, scratch, 0, 1, 2, 3, inkCol, 0.85f)
-
-        if (tower.stepTier &&
-            cam.projectPoint(tower.x - hw * 0.55f, tower.height, tower.z, 4, scratch) &&
-            cam.projectPoint(tower.x + hw * 0.55f, tower.height, tower.z, 5, scratch) &&
-            cam.projectPoint(tower.x + hw * 0.55f, tower.height + 12f, tower.z, 6, scratch) &&
-            cam.projectPoint(tower.x - hw * 0.55f, tower.height + 12f, tower.z, 7, scratch)
-        ) {
-            fillQuad(scope, scratch, 4, 5, 6, 7, celBody)
-            strokeQuad(scope, scratch, 4, 5, 6, 7, inkCol, 0.8f)
-        }
-
-        if (lighting.cityLights > 0.12f) {
-            val pulse = (0.45f + 0.55f * sin(phase * PI.toFloat() * 2f + tower.beaconPhase)).coerceIn(0f, 1f)
-            val topY = if (tower.stepTier) tower.height + 14.5f else tower.height + 2.5f
-            if (cam.projectPoint(tower.x, topY, tower.z, 8, scratch)) {
-                scope.drawCircle(
-                    color = Color(0xFFFF5264).copy(alpha = pulse * lighting.cityLights * 0.82f * blend),
-                    radius = 2.4f,
-                    center = Offset(scratch.sx[8], scratch.sy[8]),
-                )
+        if (fallback || lighting.cityLights > 0.2f) {
+            for (floor in 1..6) {
+                if ((seed shr floor) and 1 == 0) continue
+                val y = lerpF(top, bottom, floor / 7f)
+                scope.drawLine(windows, Offset(left + width * 0.37f, y), Offset(right - width * 0.1f, y), width * 0.033f)
             }
         }
     }
@@ -643,16 +530,46 @@ private fun drawWalkingRoadBed(
     pedestrianPromenade: Boolean = false,
 ) {
     if (blend <= 0.01f) return
-    val roadNearCol = lighting.roadBaseColor.copy(alpha = 0.96f * blend)
-    val roadFarCol = lerp(lighting.roadBaseColor, lighting.horizonColor, 0.30f).copy(alpha = 0.90f * blend)
-    drawClippedQuad3D(
-        scope, cam, scratch,
-        -190f, 0f, -14f,
-        190f, 0f, -14f,
-        240f, 0f, 225f,
-        -240f, 0f, 225f,
-        lerp(roadNearCol, roadFarCol, 0.38f),
+    val horizon = cam.horizonY
+    val ground = lighting.roadBaseColor
+    val distance = cam.focal * cam.y / 200f
+    val near = scope.size.height
+    val top = horizon + distance
+    scope.drawRect(
+        Brush.verticalGradient(
+            0f to lerp(ground, lighting.horizonColor, 0.60f),
+            0.28f to lerp(ground, lighting.zenithColor, 0.28f),
+            1f to lighting.inkOutlineColor,
+            startY = top, endY = near,
+        ),
+        topLeft = Offset(0f, top), size = Size(scope.size.width, near - top), alpha = 0.76f,
     )
+    // Long reflections widen towards the viewer, like light on wet paving.
+    for (i in -4..4) {
+        val tint = when (abs(i) % 3) {
+            0 -> lighting.windowWarmColor
+            1 -> laneAccentColor
+            else -> lighting.billboardAccentB
+        }
+        val dx = (i * 0.24f - cam.x / 42f) * scope.size.minDimension
+        val offset = dx * 0.33f
+        val end = dx * 1.32f
+        val rx = cam.focal * 0.11f
+        val path = scratch.quadPath
+        path.reset()
+        path.moveTo(cam.halfW + offset, top)
+        path.lineTo(cam.halfW + end + rx, near)
+        path.lineTo(cam.halfW + end - rx, near)
+        path.close()
+        val alpha = (0.07f + lighting.cityLights * 0.22f) * (0.84f + 0.16f * sin(phase * 0.56f + i))
+        val slope = (end - offset) / (near - top)
+        val normal = Offset(rx, -rx * slope) / (1f + slope * slope)
+        val origin = Offset(cam.halfW + offset, top)
+        scope.drawPath(path, Brush.linearGradient(
+            0f to tint.copy(alpha = 0f), 0.5f to tint.copy(alpha = alpha), 1f to tint.copy(alpha = 0f),
+            start = origin - normal, end = origin + normal,
+        ))
+    }
 
     // Raised Japanese sidewalks with 3D vertical curb riser & tactile yellow Braille blocks
     val sidewalkCol = lerp(lighting.facadeSideDay, lighting.roadBaseColor, 0.38f).copy(alpha = 0.93f * blend)
@@ -672,21 +589,41 @@ private fun drawWalkingRoadBed(
     drawGroundRect(scope, cam, scratch, roadHalfW + 0.95f, roadHalfW + 1.55f, -10f, 155f, tactileCol, y = 0.24f)
 
     val strideSpacing = 20f
-    val travelZ = (phase * 7.8f) % strideSpacing
     if (!pedestrianPromenade) {
         // Center road dashed divider lines
         val laneDashCol = lerp(Color(0xFFD5DFED), lighting.horizonColor, 0.25f)
             .copy(alpha = lerpF(0.45f, 0.72f, lighting.daylight) * blend)
         for (slot in 0..8) {
-            val z0 = slot * strideSpacing - travelZ
+            val z0 = slot * strideSpacing - 9f
             if (z0 < -10f || z0 > 165f) continue
             drawGroundRect(scope, cam, scratch, -0.22f, 0.22f, z0, z0 + 7.2f, laneDashCol, y = 0.05f)
+        }
+        if (lighting.cityLights > 0.12f) {
+            for (lane in -1..1 step 2) {
+                val light = if (lane < 0) Color(0xFFFF564F) else lighting.windowWarmColor
+                for (car in 0..2) {
+                    val t = (phase / 20f + car / 3f + lane * 0.083f + 1f) % 1f
+                    val z = lerpF(-12f, 132f, if (lane < 0) t else 1f - t)
+                    val fade = smoothStep(0f, 0.1f, t) * (1f - smoothStep(0.9f, 1f, t)) * lighting.cityLights
+                    for (lamp in -1..1 step 2) {
+                        val x = lane * roadHalfW * 0.45f + lamp * 0.87f
+                        if (!cam.projectPoint(x, 0.78f, z, 0, scratch) ||
+                            !cam.projectPoint(x, 0.78f, z - lane * 6f, 1, scratch)) continue
+                        val start = Offset(scratch.sx[0], scratch.sy[0])
+                        val end = Offset(scratch.sx[1], scratch.sy[1])
+                        val width = cam.focal * 0.19f / scratch.sz[0]
+                        scope.drawLine(light.copy(alpha = fade * 0.14f), start, end, width * 5f, StrokeCap.Round)
+                        scope.drawLine(light.copy(alpha = fade * 0.72f), start, end, width, StrokeCap.Round)
+                        scope.drawCircle(light.copy(alpha = fade), width, start)
+                    }
+                }
+            }
         }
     }
 
     val curbGlow = laneAccentColor.copy(alpha = (0.20f + 0.42f * lighting.cityLights) * blend)
     for (slot in 0..7) {
-        val z0 = slot * strideSpacing - travelZ
+        val z0 = slot * strideSpacing - 6f
         if (z0 < -8f || z0 > 155f) continue
         val z1 = z0 + 6.5f
         drawClippedQuad3D(scope, cam, scratch, -roadHalfW - 0.18f, 0.24f, z0, -roadHalfW, 0.24f, z0, -roadHalfW, 0.24f, z1, -roadHalfW - 0.18f, 0.24f, z1, curbGlow)
@@ -703,33 +640,26 @@ private fun drawShibuyaDistrict(
     landscapeMix: Float,
     blend: Float,
 ) {
-    drawWalkingRoadBed(scope, cam, scratch, lighting, roadHalfW = 19f, laneAccentColor = lighting.billboardAccentA, phase = phase, blend = blend)
+    drawWalkingRoadBed(scope, cam, scratch, lighting, roadHalfW = 19f, laneAccentColor = lighting.billboardAccentA, phase = phase, blend = blend, pedestrianPromenade = true)
 
     // Elevated Yamanote viaduct + animated commuter train across Shibuya!
-    drawElevatedTrainViaduct(scope, cam, scratch, lighting, zBridge = 96f, deckY = 17.5f, phase = phase, blend = blend)
+    drawElevatedTrainViaduct(scope, cam, scratch, lighting, zBridge = 76f, deckY = 22f, phase = phase, blend = blend)
 
     // 4-way Shibuya Scramble Zebra crosswalks
     val stripeColor = lerp(Color(0xFFC8D2E0), Color(0xFFF3F7FC), lighting.daylight * 0.5f + 0.28f)
-        .copy(alpha = lerpF(0.62f, 0.86f, lighting.daylight) * blend)
-    val loopLen = 58f
-    val scrollZ = (phase * 6.5f) % loopLen
-    for (rep in 0..2) {
-        val plazaZ = 34f + rep * loopLen - scrollZ
-        if (plazaZ < -12f || plazaZ > 145f) continue
-        for (step in -5..5) {
-            val sx0 = step * 3.1f
-            drawGroundRect(scope, cam, scratch, sx0 - 0.8f, sx0 + 0.8f, plazaZ - 14f, plazaZ - 10f, stripeColor, y = 0.06f)
-            drawGroundRect(scope, cam, scratch, sx0 - 0.8f, sx0 + 0.8f, plazaZ + 10f, plazaZ + 14f, stripeColor, y = 0.06f)
-            val u = step * 3.0f
-            drawDiagonalStripe(scope, cam, scratch, u, plazaZ + u * 0.62f, 1.5f, 1.15f, -0.62f, stripeColor)
-            drawDiagonalStripe(scope, cam, scratch, u, plazaZ - u * 0.62f, 1.5f, 1.15f, 0.62f, stripeColor)
-        }
+        .copy(alpha = lerpF(0.32f, 0.62f, lighting.daylight) * blend)
+    for (step in -9..9) {
+        val x = step * 1.98f
+        drawGroundRect(scope, cam, scratch, x - 0.54f, x + 0.54f, -9f, -4.5f, stripeColor, y = 0.06f)
+        drawGroundRect(scope, cam, scratch, x - 0.54f, x + 0.54f, 26f, 31f, stripeColor, y = 0.06f)
+        if (abs(step) == 1) continue
+        drawDiagonalStripe(scope, cam, scratch, x, 11f + x * 0.72f, 1.9f, 1.12f, -1.39f, stripeColor)
+        if (step != 0) drawDiagonalStripe(scope, cam, scratch, x, 11f - x * 0.72f, 1.9f, 1.12f, 1.39f, stripeColor)
     }
 
     val blockSpacing = 36f
-    val bScroll = (phase * 7.8f) % blockSpacing
     for (slot in 4 downTo 0) {
-        val zCenter = 22f + slot * blockSpacing - bScroll
+        val zCenter = 21f + slot * blockSpacing
         if (zCenter < -10f || zCenter > 175f) continue
 
         // Secondary background urban block tier so wide landscape (16:9 / 19.5:9) is richly populated
@@ -755,10 +685,10 @@ private fun drawShibuyaDistrict(
             width = 24f,
             depth = 22f,
             zCenter = zCenter,
-            leftHeight = 46f + (slot % 2) * 14f,
-            rightHeight = 54f + ((slot + 1) % 3) * 12f,
+            leftHeight = if (slot == 0) 38f else 51f + (slot % 2) * 19f,
+            rightHeight = if (slot == 0) 47f else 45f + ((slot + 1) % 3) * 14f,
             style = TokyoBuildingStyle.GLASS_TOWER,
-            hasMegaScreen = true,
+            hasMegaScreen = slot < 2,
             hasBalconies = false,
             phase = phase,
             blend = blend,
@@ -811,10 +741,9 @@ private fun drawShinjukuDistrict(
 
     // Dense cel-shaded zakkyo buildings, flanking skyline in landscape, bracket signs & catenary wires!
     val spacing = 22f
-    val bScroll = (phase * 7.8f) % spacing
     var prevPoleZ: Float? = null
     for (slot in 6 downTo 0) {
-        val zCenter = 12f + slot * spacing - bScroll
+        val zCenter = 10f + slot * spacing
         if (zCenter < -8f || zCenter > 160f) continue
 
         if (landscapeMix > 0.04f) {
@@ -839,8 +768,8 @@ private fun drawShinjukuDistrict(
             width = 18f,
             depth = 15f,
             zCenter = zCenter,
-            leftHeight = 40f + (slot % 3) * 10f,
-            rightHeight = 44f + ((slot + 1) % 3) * 12f,
+            leftHeight = 26f + (slot % 3) * 12f,
+            rightHeight = 27f + ((slot + 1) % 3) * 9f,
             style = TokyoBuildingStyle.ZAKKYO_COMMERCIAL,
             hasMegaScreen = false,
             hasBalconies = true,
@@ -908,9 +837,8 @@ private fun drawTokyoTowerDistrict(
     drawWalkingRoadBed(scope, cam, scratch, lighting, roadHalfW = 16f, laneAccentColor = lighting.towerGlowColor, phase = phase, blend = blend)
 
     val spacing = 24f
-    val bScroll = (phase * 7.8f) % spacing
     for (slot in 5 downTo 0) {
-        val zPos = 14f + slot * spacing - bScroll
+        val zPos = 14f + slot * spacing
         if (zPos < -8f || zPos > 145f) continue
 
         if (landscapeMix > 0.04f) {
@@ -931,12 +859,12 @@ private fun drawTokyoTowerDistrict(
             cam = cam,
             scratch = scratch,
             lighting = lighting,
-            xInner = 23f,
+            xInner = 30f,
             width = 22f,
             depth = 18f,
             zCenter = zPos,
-            leftHeight = 42f + (slot % 3) * 8f,
-            rightHeight = 46f + ((slot + 1) % 3) * 9f,
+            leftHeight = 20f + (slot % 3) * 11f,
+            rightHeight = 17f + ((slot + 1) % 3) * 9f,
             style = TokyoBuildingStyle.ZAKKYO_COMMERCIAL,
             hasMegaScreen = false,
             hasBalconies = true,
@@ -966,7 +894,8 @@ private fun drawTokyoTowerDistrict(
         }
     }
 
-    drawTokyoTowerStructure(scope, cam, scratch, lighting, towerX = 4f, towerZ = 104f, totalHeight = 126f, phase = phase, blend = blend)
+    val towerZ = cam.focal * 159f / (cam.horizonY - scope.size.height * 0.135f) - 18f
+    drawTokyoTowerStructure(scope, cam, scratch, lighting, towerX = 8f, towerZ = towerZ, totalHeight = 126f, phase = phase, blend = blend)
 }
 
 private fun drawAsakusaDistrict(
@@ -983,12 +912,13 @@ private fun drawAsakusaDistrict(
     // Stone Nakamise flagstones (石畳) pattern down center approach
     val stoneCol = lerp(Color(0xFF9EA6B8), lighting.celShadowColor, 0.28f + 0.48f * lighting.nightness)
         .copy(alpha = lerpF(0.45f, 0.72f, lighting.daylight) * blend)
-    val flagStep = 14f
-    val fScroll = (phase * 7.8f) % flagStep
-    for (i in 0..9) {
-        val fz = i * flagStep - fScroll
-        if (fz < -8f || fz > 145f) continue
-        drawGroundRect(scope, cam, scratch, -9.5f, 9.5f, fz, fz + 0.55f, stoneCol, y = 0.05f)
+    for (i in 0..23) {
+        val fz = i * 3.5f - 14f
+        drawGroundRect(scope, cam, scratch, -13f, 13f, fz, fz + 0.07f, stoneCol, y = 0.05f)
+    }
+    for (i in -3..3) {
+        val x = i * 3.5f
+        drawGroundRect(scope, cam, scratch, x, x + 0.06f, -14f, 70f, stoneCol, y = 0.05f)
     }
 
     // Distant Tokyo Skytree truss spire rendered with clean cel contour
@@ -1001,9 +931,8 @@ private fun drawAsakusaDistrict(
     }
 
     val archSpacing = 24f
-    val aScroll = (phase * 7.8f) % archSpacing
     for (slot in 5 downTo 0) {
-        val zArch = 11f + slot * archSpacing - aScroll
+        val zArch = 10f + slot * archSpacing
         if (zArch < -8f || zArch > 155f) continue
 
         if (landscapeMix > 0.04f) {
@@ -1039,18 +968,19 @@ private fun drawAsakusaDistrict(
             seed = 310 + slot,
         )
 
-        val sway = sin(phase * 1.9f + slot * 0.8f) * 0.40f
+        if (slot != 0) continue
+        val sway = sin(phase * 1.2f) * 0.18f
         drawKawaraArchGate3D(
             scope = scope,
             cam = cam,
             scratch = scratch,
-            z = zArch,
+            z = zArch + 7f,
             halfSpan = 11.4f,
-            pillarHeight = 13.4f,
+            pillarHeight = 20f,
             lighting = lighting,
             swayOffset = sway,
             blend = blend,
-            isMainKaminarimon = slot == 2,
+            isMainKaminarimon = true,
         )
     }
 }
@@ -1064,61 +994,46 @@ private fun drawOdaibaDistrict(
     landscapeMix: Float,
     blend: Float,
 ) {
-    // 1. Anime Tokyo Bay water with crisp multi-band cel reflection highlights
-    val waterTop = lerp(Color(0xFF33689E), Color(0xFF0C1732), 0.25f + 0.70f * lighting.nightness)
-    val waterBot = lerp(Color(0xFF1F4975), Color(0xFF081024), 0.25f + 0.70f * lighting.nightness)
-    if (cam.projectPoint(-240f, 0f, 34f, 0, scratch) &&
-        cam.projectPoint(240f, 0f, 34f, 1, scratch) &&
-        cam.projectPoint(280f, 0f, 225f, 2, scratch) &&
-        cam.projectPoint(-280f, 0f, 225f, 3, scratch)
-    ) {
-        fillQuad(
-            scope, scratch, 0, 1, 2, 3,
-            Brush.verticalGradient(
-                0f to waterTop.copy(alpha = 0.94f * blend),
-                1f to waterBot.copy(alpha = 0.96f * blend),
-                startY = scratch.sy[2].coerceAtMost(scope.size.height),
-                endY = scratch.sy[0].coerceAtLeast(cam.horizonY + 12f),
-            ),
-        )
-    } else {
-        drawClippedQuad3D(scope, cam, scratch, -240f, 0f, 34f, 240f, 0f, 34f, 280f, 0f, 225f, -280f, 0f, 225f, lerp(waterTop, waterBot, 0.5f).copy(alpha = 0.95f * blend))
-    }
-
-    // Cel horizontal wave glints + inverted tower reflections on Tokyo Bay surface
-    val shimmerColor = lerp(lighting.rimHighlightColor, lighting.billboardAccentA, lighting.nightness * 0.55f)
-    for (r in 0..14) {
-        val rz = 42f + r * 10.5f
-        val rx = sin(phase * 1.2f + r * 1.4f) * (24f + landscapeMix * 16f)
-        val halfSpan = 8f + (r % 3) * 5.5f
-        if (cam.projectPoint(rx - halfSpan, 0.1f, rz, 0, scratch) &&
-            cam.projectPoint(rx + halfSpan, 0.1f, rz, 1, scratch)
-        ) {
-            val alpha = (0.24f + 0.30f * abs(sin(phase * 2.0f + r))) * blend
-            scope.drawLine(shimmerColor.copy(alpha = alpha), Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[1], scratch.sy[1]), 1.9f, StrokeCap.Round)
+    val waterline = cam.horizonY + cam.focal * cam.y / 196f
+    val waterDepth = scope.size.height - waterline
+    val surface = lerp(lighting.zenithColor, lighting.roadBaseColor, 0.5f)
+    scope.drawRect(
+        Brush.verticalGradient(
+            listOf(lighting.horizonColor.copy(alpha = 0.18f), surface.copy(alpha = 0.66f)),
+            startY = waterline, endY = scope.size.height,
+        ),
+        topLeft = Offset(0f, waterline), size = Size(scope.size.width, waterDepth),
+    )
+    // Short broken streaks line up with the two bridge towers and the wheel.
+    val wheelX = 66f + 9f * landscapeMix
+    for (i in -3..3) {
+        val x = when (i) {
+            -2 -> -38f
+            2 -> 38f
+            3 -> wheelX
+            else -> i * 21f
+        }
+        val z = if (i == 3) 172f else 136f
+        if (!cam.projectPoint(x, 0f, z, 0, scratch)) continue
+        val center = scratch.sx[0]
+        val tint = when (i) {
+            3 -> lighting.billboardAccentB
+            -2, 2 -> lighting.windowWarmColor
+            else -> lighting.windowCoolColor
+        }
+        for (r in 0..34) {
+            val depth = (r + 0.5f) / 35f
+            val wave = sin(r * 37.1f + phase * 1.12f + i * 12.4f)
+            val half = (0.005f + 0.021f * depth) * cam.focal * (1.42f + wave)
+            val dx = cam.focal * (0.012f + 0.04f * depth) * sin(r * 11f + i * 7f + phase * 0.75f)
+            val y = waterline + (depth + wave * 0.008f) * waterDepth
+            val alpha = (0.14f + 0.46f * lighting.cityLights) * (1f - depth) * (0.65f + 0.35f * wave)
+            scope.drawLine(tint.copy(alpha = alpha), Offset(center + dx - half, y), Offset(center + dx + half, y),
+                waterDepth * (0.002f + 0.008f * depth), StrokeCap.Round)
         }
     }
 
-    // Timber coastal boardwalk promenade + cel-outlined glass balustrade + seaside trees
-    val boardColor = lerp(Color(0xFF68584E), Color(0xFF22283C), lighting.nightness * 0.72f).copy(alpha = 0.95f * blend)
-    drawGroundRect(scope, cam, scratch, -160f, 160f, -14f, 34f, boardColor, y = 0.04f)
-    if (cam.projectPoint(-130f, 2.2f, 34f, 0, scratch) &&
-        cam.projectPoint(130f, 2.2f, 34f, 1, scratch)
-    ) {
-        scope.drawLine(lighting.rimHighlightColor.copy(alpha = 0.76f * blend), Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[1], scratch.sy[1]), 2.2f)
-    }
-    for (post in -4..4) {
-        val px = post * 14f
-        if (cam.projectPoint(px, 0f, 34f, 0, scratch) &&
-            cam.projectPoint(px, 2.3f, 34f, 1, scratch)
-        ) {
-            scope.drawLine(lighting.inkOutlineColor.copy(alpha = 0.88f * blend), Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[1], scratch.sy[1]), 2.0f)
-        }
-    }
-    drawStreetTree3D(scope, cam, scratch, -24f, 24f, 9.5f, lighting, phase, blend, 91)
-    drawStreetTree3D(scope, cam, scratch, 28f, 26f, 8.8f, lighting, phase, blend, 92)
-
-    // Waterfront Odaiba towers & Fuji-TV inspired spherical truss landmark across bay
+    // Waterfront offices on the far bank.
     drawCelBuilding3D(
         scope, cam, scratch, lighting, -78f, 168f, 30f, 24f, 64f,
         isRightWall = true, style = TokyoBuildingStyle.GLASS_TOWER,
@@ -1130,7 +1045,6 @@ private fun drawOdaibaDistrict(
     val deckY = 18f
     val pylonH = 54f
     val towerCol = lerp(Color(0xFFE6EEF8), Color(0xFF94A5C4), lighting.nightness * 0.55f).copy(alpha = 0.96f * blend)
-    val ink = lighting.inkOutlineColor.copy(alpha = 0.88f * blend)
     val bridgeLight = lerp(Color(0xFFFFDEA8), lighting.billboardAccentA, lighting.nightness * 0.5f).copy(alpha = (0.48f + 0.48f * lighting.cityLights) * blend)
 
     for (px in listOf(-38f, 38f)) {
@@ -1188,7 +1102,7 @@ private fun drawOdaibaDistrict(
         scope = scope,
         cam = cam,
         scratch = scratch,
-        wx = 74f,
+        wx = wheelX,
         wy = 42f,
         wz = 172f,
         radiusWorld = 24f,
@@ -1196,8 +1110,6 @@ private fun drawOdaibaDistrict(
         lighting = lighting,
         blend = blend,
     )
-    @Suppress("UNUSED_VARIABLE")
-    val _inkRef = ink
 }
 
 private fun drawCelBuildingPair(
@@ -1233,10 +1145,11 @@ private fun drawTokyoTowerStructure(
     phase: Float,
     blend: Float,
 ) {
-    val tiers = 9
+    val tiers = 14
+    val unit = cam.focal / (towerZ - cam.z) * 0.42f
     fun towerHalfWidth(y: Float): Float {
         val hNorm = y.coerceIn(0f, totalHeight)
-        return 17.5f * exp(-hNorm * 0.0165f) + 1.5f
+        return 19.5f * exp(-hNorm * 0.032f) + 1.25f
     }
 
     if (lighting.towerGlow > 0.08f && cam.projectPoint(towerX, totalHeight * 0.54f, towerZ, 0, scratch)) {
@@ -1260,7 +1173,7 @@ private fun drawTokyoTowerStructure(
         val y1 = totalHeight * ((tier + 1).toFloat() / tiers)
         val w0 = towerHalfWidth(y0)
         val w1 = towerHalfWidth(y1)
-        val dayMetal = if (tier % 2 == 0) lighting.towerOrangeColor else lighting.towerWhiteColor
+        val dayMetal = if (tier >= 7 && tier % 3 == 1) lighting.towerWhiteColor else lighting.towerOrangeColor
         val litMetal = lerp(dayMetal, lighting.towerGlowColor, lighting.towerGlow * 0.72f)
         val backStrut = litMetal.copy(alpha = 0.56f * blend)
         val frontStrut = litMetal.copy(alpha = 0.96f * blend)
@@ -1275,16 +1188,16 @@ private fun drawTokyoTowerStructure(
             cam.projectPoint(towerX - w1, y1, towerZ + w1, 7, scratch)
         if (!projected) continue
 
-        val legWidth = lerpF(3.6f, 1.6f, tier / tiers.toFloat())
-        val braceWidth = (legWidth * 0.58f).coerceAtLeast(1.0f)
+        val legWidth = unit * lerpF(4.2f, 1.6f, tier / tiers.toFloat())
+        val braceWidth = legWidth * 0.45f
 
         drawTowerEdge(scope, scratch, 3, 7, backStrut, legWidth * 0.85f)
         drawTowerEdge(scope, scratch, 2, 6, backStrut, legWidth * 0.85f)
         drawTowerEdge(scope, scratch, 3, 6, backStrut, braceWidth * 0.8f)
         drawTowerEdge(scope, scratch, 2, 7, backStrut, braceWidth * 0.8f)
 
-        drawTowerEdge(scope, scratch, 0, 4, inkCol, legWidth + 1.5f)
-        drawTowerEdge(scope, scratch, 1, 5, inkCol, legWidth + 1.5f)
+        drawTowerEdge(scope, scratch, 0, 4, inkCol, legWidth + unit)
+        drawTowerEdge(scope, scratch, 1, 5, inkCol, legWidth + unit)
         drawTowerEdge(scope, scratch, 0, 4, frontStrut, legWidth)
         drawTowerEdge(scope, scratch, 1, 5, frontStrut, legWidth)
         drawTowerEdge(scope, scratch, 0, 5, frontStrut, braceWidth)
@@ -1301,14 +1214,14 @@ private fun drawTokyoTowerStructure(
     ) {
         val spireLower = lerp(lighting.towerOrangeColor, lighting.towerGlowColor, lighting.towerGlow * 0.7f).copy(alpha = 0.96f * blend)
         val spireUpper = lerp(lighting.towerWhiteColor, Color.White, lighting.towerGlow * 0.4f).copy(alpha = 0.94f * blend)
-        scope.drawLine(inkCol, Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[2], scratch.sy[2]), 3.6f, StrokeCap.Round)
-        scope.drawLine(spireLower, Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[1], scratch.sy[1]), 2.2f, StrokeCap.Round)
-        scope.drawLine(spireUpper, Offset(scratch.sx[1], scratch.sy[1]), Offset(scratch.sx[2], scratch.sy[2]), 1.6f, StrokeCap.Round)
+        scope.drawLine(inkCol, Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[2], scratch.sy[2]), unit * 3.6f, StrokeCap.Round)
+        scope.drawLine(spireLower, Offset(scratch.sx[0], scratch.sy[0]), Offset(scratch.sx[1], scratch.sy[1]), unit * 2.2f, StrokeCap.Round)
+        scope.drawLine(spireUpper, Offset(scratch.sx[1], scratch.sy[1]), Offset(scratch.sx[2], scratch.sy[2]), unit * 1.6f, StrokeCap.Round)
 
         val beaconPulse = (0.35f + 0.65f * sin(phase * PI.toFloat() * 2.4f)).coerceIn(0f, 1f)
         val tip = Offset(scratch.sx[2], scratch.sy[2])
-        scope.drawCircle(Color(0xFFFF4646).copy(alpha = beaconPulse * 0.45f * blend), 7.5f, tip)
-        scope.drawCircle(Color(0xFFFFD8C4).copy(alpha = (0.45f + 0.55f * beaconPulse) * blend), 2.3f, tip)
+        scope.drawCircle(Color(0xFFFF4646).copy(alpha = beaconPulse * 0.45f * blend), 5f * unit, tip)
+        scope.drawCircle(Color(0xFFFFD8C4).copy(alpha = (0.45f + 0.55f * beaconPulse) * blend), 1.9f * unit, tip)
     }
 }
 
@@ -1397,64 +1310,22 @@ private fun drawDiagonalStripe(
     )
 }
 
-private fun drawAnimePetalsAndLightMotes(
-    scope: DrawScope,
-    lighting: TokyoLightingState,
-    phase: Float,
-    tilt: Offset,
-    blend: Float,
-) {
-    val w = scope.size.width
-    val h = scope.size.height
-    val petalColor = lerp(Color(0xFFFFDAE8), Color(0xFFFFB68E), 1f - lighting.daylight)
-    val ink = lighting.inkOutlineColor.copy(alpha = 0.28f * blend)
-
-    for (p in 0..13) {
-        val seed = p * 1.618f
-        val xNorm = ((0.08f * p + phase * 0.025f + sin(phase * 0.9f + seed) * 0.04f - tilt.x * 0.08f) % 1f + 1f) % 1f
-        val yNorm = ((0.11f * p + phase * (0.018f + (p % 3) * 0.006f) - tilt.y * 0.06f) % 1f + 1f) % 1f
-        val pos = Offset(xNorm * w, yNorm * h)
-        val r = 2.6f + (p % 3) * 1.4f
-        val angle = phase * 1.6f + seed * 3f
-        val dx = cos(angle) * r
-        val dy = sin(angle) * r * 0.55f
-        val alpha = (0.36f + 0.24f * sin(phase * 2.1f + seed)) * blend
-        scope.drawLine(
-            color = petalColor.copy(alpha = alpha),
-            start = Offset(pos.x - dx, pos.y - dy),
-            end = Offset(pos.x + dx, pos.y + dy),
-            strokeWidth = r * 0.9f,
-            cap = StrokeCap.Round,
-        )
-        scope.drawCircle(ink.copy(alpha = alpha * 0.35f), r * 0.55f, pos)
-    }
-}
-
-private fun drawTokyoAtmosphereVeil(
-    scope: DrawScope,
-    lighting: TokyoLightingState,
-    horizonY: Float,
-    blend: Float,
-) {
-    val h = scope.size.height
-    val w = scope.size.width
-    val hFrac = (horizonY / h).coerceIn(0.25f, 0.72f)
-    scope.drawRect(
-        brush = Brush.verticalGradient(
-            (hFrac - 0.11f).coerceAtLeast(0f) to Color.Transparent,
-            hFrac to lighting.horizonColor.copy(alpha = lerpF(0.28f, 0.18f, lighting.nightness) * blend),
-            (hFrac + 0.13f).coerceAtMost(1f) to Color.Transparent,
-        ),
-    )
-    val center = Offset(w * 0.5f, h * 0.48f)
-    scope.drawRect(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color(0xFF060914).copy(alpha = lerpF(0.24f, 0.12f, lighting.nightness) * blend),
-                Color.Transparent,
-            ),
-            center = center,
-            radius = scope.size.maxDimension * 0.54f,
-        ),
-    )
+private fun drawTokyoAtmosphereVeil(scope: DrawScope, lighting: TokyoLightingState, horizon: Float) {
+    val line = horizon / scope.size.height
+    val ink = Color(0xFF08101F)
+    val daylight = lighting.daylight
+    scope.drawRect(Brush.verticalGradient(
+        0f to ink.copy(alpha = 0.38f + 0.12f * daylight),
+        0.32f to ink.copy(alpha = 0.24f + 0.19f * daylight),
+        line - 0.11f to ink.copy(alpha = 0.12f + 0.10f * daylight),
+        line to lighting.horizonColor.copy(alpha = 0.13f),
+        line + 0.12f to ink.copy(alpha = 0.19f + 0.12f * daylight),
+        1f to ink.copy(alpha = 0.58f),
+    ))
+    val wide = smoothStep(0.72f, 1.6f, scope.size.width / scope.size.height)
+    scope.drawRect(Brush.horizontalGradient(
+        0f to ink.copy(alpha = 0.24f),
+        0.43f to ink.copy(alpha = 0.12f),
+        1f to ink.copy(alpha = 0.12f + wide * 0.34f),
+    ))
 }

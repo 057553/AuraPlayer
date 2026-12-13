@@ -771,7 +771,7 @@ class HyperIslandLyricsController(
         val base = snapshot.positionMs.coerceAtLeast(0L)
         if (!snapshot.isPlaying) return base
         val elapsedDelta = (SystemClock.elapsedRealtime() - snapshot.capturedElapsedMs).coerceAtLeast(0L)
-        val raw = base + (elapsedDelta * snapshot.playbackSpeed.coerceAtLeast(0.1f)).toLong()
+        val raw = base + (elapsedDelta * snapshot.playbackSpeed.coerceAtLeast(0.01f)).toLong()
         return if (snapshot.durationMs > 0L) raw.coerceIn(0L, snapshot.durationMs) else raw
     }
 

@@ -399,6 +399,20 @@ internal fun buildSettingsSearchEntries(
         )
         add(
             SettingsSearchEntry(
+                id = "app_icon_color_mode",
+                category = SettingsSearchCategory.APPEARANCE,
+                title = tr("app_icon_color_mode", "应用图标颜色模式"),
+                path = listOf(appearance, tr("appearance_theme_and_material", "主题与材质")),
+                keywords = listOf(
+                    tr("app_icon_color_mode_light", "浅色图标"),
+                    tr("app_icon_color_mode_dark", "深色图标"),
+                    "launcher", "桌面",
+                ),
+                target = SettingsSearchTarget.Route("appearance_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
                 id = "settings_icon_family",
                 category = SettingsSearchCategory.APPEARANCE,
                 title = tr("settings_icon_family", "设置首页图标风格"),
@@ -743,7 +757,8 @@ internal fun buildSettingsSearchEntries(
                     tr("appearance_gestures_and_display", "手势与显示"),
                     tr("chinese", "简体中文"),
                     tr("english", "English"),
-                    "language", "locale", "i18n", "语言", "英文", "中文",
+                    tr("japanese", "日本語"),
+                    "language", "locale", "i18n", "语言", "英文", "中文", "日语", "japanese",
                 ),
                 target = SettingsSearchTarget.Route("appearance_settings"),
             ),
@@ -929,6 +944,11 @@ internal fun buildSettingsSearchEntries(
                     tr("player_glass_effect", "玻璃效果"),
                     tr("player_blur_amount", "模糊程度"),
                     tr("player_special_effect", "特殊效果"),
+                    tr("player_effect_weather", "天气"),
+                    tr("weather_rules", "分时样式"), tr("weather_source", "天气数据源"),
+                    tr("weather_place", "天气地点"), tr("weather_live", "实况"), "Open-Meteo",
+                    tr("player_weather_sleet", "雨夹雪"),
+                    tr("player_effect_rain", "降雨"), tr("player_effect_snow", "降雪"),
                     tr("player_lyrics_awake", "显示歌词时屏幕常亮"),
                     tr("player_lyrics_immersive", "歌词自动沉浸"),
                     tr("experimental_features", "实验性功能"),
@@ -1121,6 +1141,16 @@ internal fun buildSettingsSearchEntries(
                 path = listOf(otherTitle),
                 keywords = listOf(information, "fps", "memory", "cpu", "performance", "帧率", "内存", "监控"),
                 target = SettingsSearchTarget.Route("performance_monitor"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "app_logs",
+                category = SettingsSearchCategory.INFORMATION,
+                title = tr("app_logs", "运行日志"),
+                path = listOf(otherTitle, tr("other_general", "常规")),
+                keywords = listOf(information, "log", "logs", "logcat", "crash", "zip", "export", "日志", "崩溃", "导出", "ログ"),
+                target = SettingsSearchTarget.Route("app_logs"),
             ),
         )
         add(

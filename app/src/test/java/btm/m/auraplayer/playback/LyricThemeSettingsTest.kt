@@ -233,8 +233,8 @@ class LyricThemeSettingsTest {
         assertEquals(0.5f, lerped.odaiba, 0.001f)
 
         val billboard = resolveCityWalkBillboardStyle(TokyoSceneLandmark.SHINJUKU_NEON, 4f)
-        assertEquals("SHINJUKU · KABUKICHO", billboard.districtTag)
         assertTrue(billboard.wallTiltYDeg >= 25f)
+        assertEquals(0f, lyricThemeSpec(LyricTheme.TOKYO_CITYSCAPE).watermarkAlpha, 0f)
     }
 
     @Test

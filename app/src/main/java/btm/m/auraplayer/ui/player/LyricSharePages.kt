@@ -147,12 +147,14 @@ internal fun LyricShareRoute(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val transition = LocalLyricShareTransition.current
-    val externalDraft = model.lyricShareDraft
+    // Each share page keeps its own input when another is opened from the bookmarks page.
+    val externalDraft = remember { model.lyricShareDraft }
+    val initialIndex = remember { model.lyricShareInitialIndex }
     val lines = externalDraft?.lines ?: model.lyrics
     var selected by rememberSaveable(externalDraft?.song?.key, externalDraft?.lines?.size) {
         mutableStateOf(
-            if (externalDraft != null) externalDraft.lines.indices.toSet()
-            else model.lyricShareInitialIndex.takeIf { it in lines.indices }?.let { setOf(it) } ?: emptySet(),
+            if (externalDraft?.startInPosterStudio == true) lines.indices.toSet()
+            else initialIndex.takeIf { it in lines.indices }?.let { setOf(it) } ?: emptySet(),
         )
     }
     val sharePrefs = remember(context) { LyricSharePreferences(context) }
@@ -167,7 +169,7 @@ internal fun LyricShareRoute(
         mutableStateOf(externalDraft?.startInPosterStudio == true)
     }
     DisposableEffect(Unit) {
-        onDispose { model.clearLyricShareDraft() }
+        onDispose { externalDraft?.let(model::clearLyricShareDraft) }
     }
     var templateId by rememberSaveable { mutableStateOf(LyricShareTemplateId.AURA_MESH) }
     val nowPlayingConfig by model.app.nowPlaying.state.collectAsState()
@@ -304,7 +306,7 @@ internal fun LyricShareRoute(
         song != null && selectedLinesSnapshot.isNotEmpty() &&
             model.lyricBookmarks.findMatching(song.key, selectedLinesSnapshot) != null
     }
-    var didInitialCenter by rememberSaveable(song?.key, model.lyricShareInitialIndex) { mutableStateOf(false) }
+    var didInitialCenter by rememberSaveable(song?.key, initialIndex) { mutableStateOf(false) }
     val lyricListState = rememberLazyListState()
     val artwork = song?.artwork.orEmpty()
     val coverBitmap by produceState<ImageBitmap?>(null, artwork, context) {
@@ -438,8 +440,8 @@ internal fun LyricShareRoute(
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
         floatingToolbar = {
             Box(
-                Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 12.dp),
-                contentAlignment = Alignment.CenterEnd,
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 AnimatedVisibility(
                     visible = !generated && selected.isNotEmpty(),
@@ -527,7 +529,7 @@ internal fun LyricShareRoute(
                 SelectLyricsStep(
                     lines = lines,
                     selected = selected,
-                    initialIndex = model.lyricShareInitialIndex,
+                    initialIndex = initialIndex,
                     listState = lyricListState,
                     didInitialCenter = didInitialCenter,
                     onInitialCentered = { didInitialCenter = true },

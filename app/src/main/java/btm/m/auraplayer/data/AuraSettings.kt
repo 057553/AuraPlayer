@@ -338,6 +338,20 @@ enum class LiquidGlassVersion(val number: Int) {
     }
 }
 
+enum class LauncherIconMode(val preferenceValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    fun usesDarkIcon(systemDark: Boolean): Boolean =
+        this == DARK || (this == SYSTEM && systemDark)
+
+    companion object {
+        fun fromPreference(value: String?): LauncherIconMode =
+            entries.firstOrNull { it.preferenceValue == value } ?: SYSTEM
+    }
+}
+
 enum class SettingsIconFamily(val preferenceValue: String) {
     HYPER_OS("hyper_os"),
     IOS("ios");
@@ -400,6 +414,7 @@ data class Appearance(
     val predictive: Boolean = true,
     val maxBackProgress: Float = .9f,
     val theme: String = "system",
+    val launcherIconMode: LauncherIconMode = LauncherIconMode.SYSTEM,
     val uiStyle: String = "hyper",
     val colorExtractionMode: ColorExtractionMode = ColorExtractionMode.OFF,
     val color: String = "system",
@@ -597,6 +612,7 @@ class AuraSettings(context: Context) {
             predictive = prefs.getBoolean("predictive", true),
             maxBackProgress = prefs.getFloat("backMaximum", .9f).coerceIn(.1f, 1f),
             theme = prefs.getString("theme", "system")!!,
+            launcherIconMode = LauncherIconMode.fromPreference(prefs.getString("launcherIconMode", null)),
             uiStyle = normalizeUiStyle(prefs.getString("uiStyle", "hyper")),
             colorExtractionMode = ColorExtractionMode.fromPref(
                 raw = prefs.getString("colorExtractionMode", null),
@@ -700,6 +716,7 @@ class AuraSettings(context: Context) {
             .putStringSet("bottomNavigationTabs", v.bottomNavigationTabs.mapTo(mutableSetOf()) { it.key })
             .putBoolean("predictive", v.predictive).putFloat("backMaximum", v.maxBackProgress)
             .putString("theme", v.theme).putString("uiStyle", v.uiStyle)
+            .putString("launcherIconMode", v.launcherIconMode.preferenceValue)
             .putString("colorExtractionMode", v.colorExtractionMode.prefValue)
             .putBoolean("monet", v.colorExtractionMode == ColorExtractionMode.MONET)
             .putString("color", v.color)

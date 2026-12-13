@@ -21,10 +21,12 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.compose.runtime.*
 import btm.m.auraplayer.data.*
+import btm.m.auraplayer.lyrics.CUSTOM_LYRIC_SCALE_RANGE
 import btm.m.auraplayer.lyrics.LlmTranslationCacheEntry
 import btm.m.auraplayer.lyrics.LlmTranslationConfig
 import btm.m.auraplayer.lyrics.LlmTranslator
 import btm.m.auraplayer.playback.PlaybackService
+import btm.m.auraplayer.playback.PLAYBACK_SPEED_RANGE
 import btm.m.auraplayer.playback.SleepTimerEnd
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
@@ -169,8 +171,20 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private val lyricPreferences = btm.m.auraplayer.lyrics.LyricPreferences(application)
     val lyricReaderPreferences = btm.m.auraplayer.lyrics.LyricReaderPreferences(application)
     var lyricSize by mutableStateOf(lyricPreferences.size); private set
+    internal var usesCustomLyricScale by mutableStateOf(lyricPreferences.usesCustomScale); private set
+    internal var customLyricScale by mutableFloatStateOf(lyricPreferences.customScale); private set
+    internal val playerLyricScale: Float
+        get() = if (usesCustomLyricScale) btm.m.auraplayer.lyrics.LyricSize.REGULAR.scale * customLyricScale else lyricSize.scale
+
     fun changeLyricSize(value: btm.m.auraplayer.lyrics.LyricSize) {
         lyricSize = value; lyricPreferences.size = value
+        usesCustomLyricScale = false
+    }
+    internal fun changeCustomLyricScale(value: Float) {
+        if (value !in CUSTOM_LYRIC_SCALE_RANGE || (usesCustomLyricScale && value == customLyricScale)) return
+        lyricPreferences.customScale = value
+        customLyricScale = value
+        usesCustomLyricScale = true
     }
     fun rememberSongForLyrics(song: btm.m.auraplayer.data.Song) { knownSongs[song.key] = song }
     fun songForLyrics(key: String): btm.m.auraplayer.data.Song? = knownSongs[key] ?: current?.takeIf { it.key == key }
@@ -184,6 +198,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var qualityError by mutableStateOf(false); private set
     var qualityDetails by mutableStateOf<List<btm.m.auraplayer.playback.CloudQuality>>(emptyList()); private set
     var playbackSpeed by mutableFloatStateOf(playbackPreferences.speed); private set
+    internal var usesCustomPlaybackSpeed by mutableStateOf(playbackPreferences.usesCustomSpeed); private set
     var sleepRemaining by mutableLongStateOf(0L); private set
     internal var sleepTimerEnd by mutableStateOf<SleepTimerEnd?>(null); private set
     var downloadBusy by mutableStateOf(false); private set
@@ -210,6 +225,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         lyricShareDraft = null
         lyricShareInitialIndex = index
     }
+    internal fun prepareLyricShareFromReader(song: Song, lines: List<btm.m.auraplayer.lyrics.LyricLine>, index: Int) {
+        lyricShareDraft = LyricShareDraft(song, lines, startInPosterStudio = false)
+        lyricShareInitialIndex = index
+    }
     fun prepareLyricShareFromBookmark(bookmark: LyricBookmark) {
         val resolvedSong = resolveSongForBookmark(bookmark)
         lyricShareInitialIndex = -1
@@ -220,7 +239,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             note = bookmark.note.trim(),
         )
     }
-    fun clearLyricShareDraft() { lyricShareDraft = null }
+    internal fun clearLyricShareDraft(draft: LyricShareDraft) {
+        if (lyricShareDraft === draft) lyricShareDraft = null
+    }
     fun resolveSongForBookmark(bookmark: LyricBookmark): Song =
         songs.firstOrNull { it.key == bookmark.songKey }
             ?: knownSongs[bookmark.songKey]
@@ -1389,10 +1410,16 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
     fun refreshDownloadedSongs() { downloadedSongs = btm.m.auraplayer.download.MusicDownloads.downloadedSongs(app) }
-    fun changePlaybackSpeed(value: Float) {
-        if (value !in listOf(.5f, .75f, 1f, 1.5f, 2f, 3f)) return
-        controller?.setPlaybackSpeed(value)
-        playbackPreferences.speed = value; playbackSpeed = value
+    internal fun selectCustomPlaybackSpeed() {
+        if (!usesCustomPlaybackSpeed) changePlaybackSpeed(playbackPreferences.customSpeed, custom = true)
+    }
+
+    internal fun changePlaybackSpeed(value: Float, custom: Boolean) {
+        if (value !in PLAYBACK_SPEED_RANGE || (value == playbackSpeed && custom == usesCustomPlaybackSpeed)) return
+        playbackPreferences.setSpeed(value, custom)
+        usesCustomPlaybackSpeed = custom
+        if (value != playbackSpeed) controller?.setPlaybackSpeed(value)
+        playbackSpeed = value
     }
     fun setSleepTimer(minutes: Int) {
         PlaybackService.activeInstance?.setSleepTimerEnd(null)

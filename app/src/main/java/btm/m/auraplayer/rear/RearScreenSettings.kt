@@ -9,6 +9,7 @@ import btm.m.auraplayer.playback.MaterialPlayerBackground
 import btm.m.auraplayer.playback.NowPlayingConfig
 import btm.m.auraplayer.playback.PlayerTheme
 import btm.m.auraplayer.playback.PlayerWeather
+import btm.m.auraplayer.playback.WeatherSettings
 import btm.m.auraplayer.playback.TokyoSceneLandmark
 import btm.m.auraplayer.playback.TokyoSceneTime
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +65,7 @@ data class RearScreenResolvedAppearance(
         base.copy(
             theme = theme,
             weather = weather,
+            weatherSettings = if (rear.followMainTheme) base.weatherSettings else WeatherSettings(),
             lyricTheme = lyricTheme,
             tokyoSceneTime = tokyoSceneTime,
             tokyoSceneLandmark = tokyoSceneLandmark,

@@ -11,9 +11,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** The account cookie is encrypted with a key that never leaves Android Keystore. */
-class SecureSession(context: Context) {
-    private val prefs = context.getSharedPreferences("aura.session", Context.MODE_PRIVATE)
-    private val alias = "aura.netease.session"
+class SecureSession(context: Context, private val alias: String = "aura.netease.session", file: String = "aura.session") {
+    private val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
@@ -25,7 +24,7 @@ class SecureSession(context: Context) {
     fun read(): String = readKey("cookie")
     fun readQq(): String = readKey("qqCookie")
     fun saveQq(cookie: String) = saveKey("qqCookie", cookie)
-    private fun readKey(name: String): String = runCatching {
+    internal fun readKey(name: String): String = runCatching {
         val payload = prefs.getString(name, null) ?: return ""
         val parts = payload.split(':')
         Cipher.getInstance("AES/GCM/NoPadding").run {
@@ -34,7 +33,7 @@ class SecureSession(context: Context) {
         }
     }.getOrDefault("")
     fun save(cookie: String) = saveKey("cookie", cookie)
-    private fun saveKey(name: String, cookie: String) {
+    internal fun saveKey(name: String, cookie: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val encrypted = cipher.doFinal(cookie.toByteArray(Charsets.UTF_8))
         prefs.edit().putString(name, "${Base64.encodeToString(cipher.iv, Base64.NO_WRAP)}:${Base64.encodeToString(encrypted, Base64.NO_WRAP)}").apply()

@@ -21,7 +21,8 @@ class NavigationMaterialCodecTest {
         val materials = styles.mapIndexed { i, style ->
             style to NavigationMaterial(blur = 30 + i, opacity = 50 + i, refraction = 70 + i,
                 thickness = 90 + i, highlight = 110 + i, dispersion = i % 2 == 0,
-                selectionOpacity = 130 + i, pressBoost = 150 + i)
+                selectionOpacity = 130 + i, pressBoost = 150 + i,
+                shadowOpacity = 50 + i, shadowRadius = 60 + i, shadowOffset = 70 + i)
         }.toMap()
         assertEquals(materials, NavigationMaterialCodec.decode(NavigationMaterialCodec.encode(materials)))
     }
@@ -41,9 +42,10 @@ class NavigationMaterialCodecTest {
     }
 
     @Test fun untrustedImportedValuesStayWithinRendererBounds() {
-        val decoded = NavigationMaterialCodec.decode("""{"liquid_glass":{"blur":9999,"opacity":-42,"refraction":9999,"thickness":-1,"highlight":9999,"selectionOpacity":9999,"pressBoost":-1}}""")
+        val decoded = NavigationMaterialCodec.decode("""{"liquid_glass":{"blur":9999,"opacity":-42,"refraction":9999,"thickness":-1,"highlight":9999,"selectionOpacity":9999,"pressBoost":-1,"shadowOpacity":-1,"shadowRadius":9999,"shadowOffset":9999}}""")
         assertEquals(NavigationMaterial(blur = 300, opacity = 0, refraction = 200,
-            thickness = 0, highlight = 200, selectionOpacity = 300, pressBoost = 0), decoded[NavigationStyle.LIQUID_GLASS])
+            thickness = 0, highlight = 200, selectionOpacity = 300, pressBoost = 0,
+            shadowOpacity = 0, shadowRadius = 200, shadowOffset = 200), decoded[NavigationStyle.LIQUID_GLASS])
     }
 
     @Test fun defaultRoundTripRetainsNullableDispersionAndResetIsolation() {

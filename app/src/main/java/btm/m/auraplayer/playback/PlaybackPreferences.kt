@@ -5,6 +5,10 @@ import android.content.Context
 enum class StreamQuality(val level: String) { STANDARD("standard"), HIGHER("higher"), HIGH("exhigh"), LOSSLESS("lossless"), HIRES("hires"), SPATIAL("jyeffect"), SURROUND("sky"), DOLBY("dolby"), VIVID("vivid"), MASTER("jymaster") }
 enum class LyricTranslationSource { LLM, NETWORK }
 
+internal const val DEFAULT_PLAYBACK_SPEED = 1f
+internal val PLAYBACK_SPEED_RANGE = .01f..5f
+internal val PLAYBACK_SPEED_PRESETS = listOf(.5f, .75f, DEFAULT_PLAYBACK_SPEED, 1.5f, 2f, 3f)
+
 /** Kept separate from appearance/library preferences; shared with the playback service. */
 class PlaybackPreferences(context: Context) {
     companion object {
@@ -62,9 +66,20 @@ class PlaybackPreferences(context: Context) {
     var pronunciation: Boolean
         get() = prefs.getBoolean("pronunciation", true)
         set(value) { prefs.edit().putBoolean("pronunciation", value).apply() }
-    var speed: Float
-        get() = prefs.getFloat("speed", 1f).coerceIn(.5f, 3f)
-        set(value) { prefs.edit().putFloat("speed", value.coerceIn(.5f, 3f)).apply() }
+    val speed: Float
+        get() = prefs.getFloat("speed", DEFAULT_PLAYBACK_SPEED)
+            .takeIf { it in PLAYBACK_SPEED_RANGE } ?: DEFAULT_PLAYBACK_SPEED
+    internal val customSpeed: Float
+        get() = prefs.getFloat("custom_speed", DEFAULT_PLAYBACK_SPEED)
+            .takeIf { it in PLAYBACK_SPEED_RANGE } ?: DEFAULT_PLAYBACK_SPEED
+    internal val usesCustomSpeed: Boolean
+        get() = prefs.getBoolean("use_custom_speed", speed !in PLAYBACK_SPEED_PRESETS)
+
+    internal fun setSpeed(value: Float, custom: Boolean) {
+        prefs.edit().putFloat("speed", value).putBoolean("use_custom_speed", custom).apply {
+            if (custom) putFloat("custom_speed", value)
+        }.apply()
+    }
     var sleepDeadline: Long
         get() = if (prefs.getInt("sleepBootCount", -2) == bootCount) prefs.getLong("sleepDeadline", 0L) else 0L
         set(value) { prefs.edit().putLong("sleepDeadline", value).putInt("sleepBootCount", bootCount).apply() }

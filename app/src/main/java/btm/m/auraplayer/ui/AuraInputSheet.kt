@@ -302,11 +302,13 @@ internal fun AuraMochiSheet(
     initiallyExpanded: Boolean = false,
     navigator: MochiNavigator? = null,
     expandForChild: Boolean = false,
+    expandedOnly: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val startsExpanded = initiallyExpanded || expandedOnly
     val sheet = rememberMochiSheetState(
-        detents = listOf(MochiSheetDetent.Medium, MochiSheetDetent.Large),
-        initial = if (initiallyExpanded) MochiSheetDetent.Large else MochiSheetDetent.Medium,
+        detents = if (expandedOnly) listOf(MochiSheetDetent.Large) else listOf(MochiSheetDetent.Medium, MochiSheetDetent.Large),
+        initial = if (startsExpanded) MochiSheetDetent.Large else MochiSheetDetent.Medium,
     )
     var mounted by remember { mutableStateOf(false) }
 
@@ -350,9 +352,9 @@ internal fun AuraMochiSheet(
         } else {
             !colors.isDark
         }
-        val coversNavigationBar by remember(sheet, initiallyExpanded) {
+        val coversNavigationBar by remember(sheet, startsExpanded) {
             derivedStateOf {
-                sheet.isVisible && (sheet.largeness > .5f || (initiallyExpanded && sheet.top.value.isNaN()))
+                sheet.isVisible && (sheet.largeness > .5f || (startsExpanded && sheet.top.value.isNaN()))
             }
         }
         DisposableEffect(coversNavigationBar, sheetHasLightSurface) {
@@ -381,9 +383,9 @@ internal fun AuraMochiSheet(
             val overlayDensity = LocalDensity.current
             val reclaimableNavPx = (navInsets.getBottom(overlayDensity) - imeInsets.getBottom(overlayDensity))
                 .coerceAtLeast(0)
-            val immersiveBottom by remember(sheet, initiallyExpanded) {
+            val immersiveBottom by remember(sheet, startsExpanded) {
                 derivedStateOf {
-                    sheet.largeness > .5f || (initiallyExpanded && sheet.isVisible && sheet.top.value.isNaN())
+                    sheet.largeness > .5f || (startsExpanded && sheet.isVisible && sheet.top.value.isNaN())
                 }
             }
             val bottomInsetDp = if (immersiveBottom) {
@@ -399,7 +401,7 @@ internal fun AuraMochiSheet(
                         val navPx = navInsets.getBottom(this)
                         val imePx = imeInsets.getBottom(this)
                         val reclaimable = (navPx - imePx).coerceAtLeast(0)
-                        val factor = if (initiallyExpanded && sheet.isVisible && sheet.top.value.isNaN()) {
+                        val factor = if (startsExpanded && sheet.isVisible && sheet.top.value.isNaN()) {
                             1f
                         } else {
                             sheet.largeness.coerceIn(0f, 1f)

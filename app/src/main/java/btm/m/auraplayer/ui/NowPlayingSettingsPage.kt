@@ -20,11 +20,16 @@ import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.roundToInt
 
 @Composable
-fun NowPlayingSettingsPage(padding: PaddingValues, open: (String) -> Unit = {}) {
+fun NowPlayingSettingsPage(padding: PaddingValues, open: (String) -> Unit = {}, artwork: String = "") {
     val context = LocalContext.current
     val app = context.applicationContext as AuraApplication
     val store = app.nowPlaying
     val state by store.state.collectAsState()
+    var showWeather by remember { mutableStateOf(false) }
+    WeatherSettingsSheet(showWeather, state, artwork, onDismiss = { showWeather = false }) { settings ->
+        store.update { it.copy(weatherSettings = settings.copy(enabled = true)) }
+        showWeather = false
+    }
     val transition = updateTransition(state.hasBlurControl, label = "player-blur-setting")
     val blur by transition.animateFloat(transitionSpec = { tween(220) }, label = "blur") { if (it) 0f else 8f }
     val immersion = updateTransition(state.immersiveLyrics, label = "player-immersive-setting")
@@ -122,9 +127,21 @@ fun NowPlayingSettingsPage(padding: PaddingValues, open: (String) -> Unit = {}) 
                 ) { index ->
                     store.update { it.copy(glowProgress = GlowProgressStyle.entries[index]) }
                 }
-                GlassDropdownPreference(tr("player_special_effect", "特殊效果"),
-                    playerWeatherLabels(),
-                    state.weather.ordinal, backdrop = LocalToolbarBackdrop.current) { index -> store.update { it.copy(weather = PlayerWeather.entries[index]) } }
+                val effects = playerWeatherLabels() + tr("player_effect_weather", "天气")
+                GlassDropdownPreference(tr("player_special_effect", "特殊效果"), effects,
+                    if (state.weatherSettings.enabled) effects.lastIndex else state.weather.ordinal,
+                    backdrop = LocalToolbarBackdrop.current,
+                ) { index ->
+                    if (index == effects.lastIndex) showWeather = true
+                    else store.update { it.copy(weather = PlayerWeather.entries[index], weatherSettings = it.weatherSettings.copy(enabled = false)) }
+                }
+                BlurAnimatedVisibility(state.weatherSettings.enabled, label = "weather-settings") {
+                    val weather = state.weatherSettings
+                    Preference(tr("player_weather_settings", "天气设置"),
+                        if (weather.mode == WeatherMode.MANUAL) weather.style.label() else weather.mode.label()) {
+                        showWeather = true
+                    }
+                }
                 GlassDropdownPreference(tr("player_cover_animation", "切歌时的封面动画"),
                     listOf(tr("default", "默认"), tr("player_cover_card", "卡片"), tr("player_theme_blur", "模糊"), tr("player_cover_cover", "覆盖"),
                         tr("player_cover_page", "翻页"), tr("player_cover_stack", "堆叠"), tr("player_cover_vertical_flip", "垂直翻转"), tr("player_cover_horizontal_flip", "水平翻转")),

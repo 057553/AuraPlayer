@@ -6,43 +6,38 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.ViewGroup
+import android.view.MotionEvent
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.ViewCompat
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -50,18 +45,14 @@ import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.data.QqSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeColorSpec
-import top.yukonga.miuix.kmp.theme.ThemeController
+import ui.feice.mochi.basic.MochiBarButton
+import ui.feice.mochi.basic.MochiBarGroup
+import ui.feice.mochi.basic.MochiBarGroupItem
+import ui.feice.mochi.icons.MochiIonicon
 
-/** Hosts NetEase's official HTTPS login WebView outside Compose Backdrop offscreen layers. */
+/** Hosts the official login sheet and returns the provider's session to the caller. */
 class OfficialLoginActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CLEAR_COOKIES = "clear_cookies"
@@ -138,119 +129,141 @@ class OfficialLoginActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var submitted = false
     private var isQq = false
-    private val failedState = mutableStateOf(false)
+    private var showSheet by mutableStateOf(true)
+    private var failed by mutableStateOf(false)
+    private var canGoBack by mutableStateOf(false)
+    private var canGoForward by mutableStateOf(false)
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         isQq = intent.getStringExtra(EXTRA_PROVIDER) == "qq"
-        val loginUrl = if (isQq) QQ_LOGIN_URL else LOGIN_URL
         val app = application as AuraApplication
-        val auraSettings = app.settings.value
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, 0, bars.right, bars.bottom)
-            insets
-        }
-
-        val header = ComposeView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-            setContent {
-                ProvideAuraAppTheme(
-                    settings = auraSettings,
-                    previewColor = app.settings.previewColor,
+        setContent {
+            ProvideAuraAppTheme(
+                settings = app.settings.value,
+                previewColor = app.settings.previewColor,
+            ) {
+                val lightSurface = MiuixTheme.colorScheme.surface.luminance() >= 0.5f
+                val lightNavigationBars = AuraSheetSystemBars.lightNavigationBars ?: lightSurface
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = lightSurface
+                        isAppearanceLightNavigationBars = lightNavigationBars
+                    }
+                }
+                AuraMochiSheet(
+                    show = showSheet,
+                    onDismissRequest = { showSheet = false },
+                    onDismissFinished = { finish() },
+                    expandedOnly = true,
                 ) {
-                    var failed by failedState
-                    val surface = MiuixTheme.colorScheme.surface
-                    val lightSurface = surface.luminance() >= 0.5f
-                    SideEffect {
-                        root.setBackgroundColor(surface.toArgb())
-                        WindowCompat.getInsetsController(window, window.decorView).apply {
-                            isAppearanceLightStatusBars = lightSurface
-                            isAppearanceLightNavigationBars = lightSurface
-                        }
-                    }
-                    Column(Modifier.fillMaxWidth().background(surface).statusBarsPadding()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = { finish() }) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
-                                    contentDescription = tr("back", "返回"),
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = if (isQq) tr("qq_official_login", "QQ音乐官方登录") else tr("official_login", "网易云音乐官方登录"),
-                                style = MiuixTheme.textStyles.title4,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (failed) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = tr("official_page_failed", "登录页加载失败，请检查网络后重试"),
-                                    style = MiuixTheme.textStyles.body2,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                GlassDialogButton({
-                                    failed = false
-                                    webView?.reload()
-                                }) {
-                                    Text(tr("retry", "重试"))
-                                }
-                            }
-                        }
-                    }
+                    LoginSheetContent()
                 }
             }
         }
 
-        val view = WebView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (showSheet) {
+                    checkLoginCookie()
+                    delay(1200)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun LoginSheetContent() {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(bottom = LocalAuraSheetBottomInset.current),
+        ) {
+            AuraMochiSheetHeader(
+                title = if (isQq) tr("qq_official_login", "QQ音乐官方登录") else tr("official_login", "网易云音乐官方登录"),
+                onClose = { showSheet = false },
+                onConfirm = null,
             )
-            this.settings.javaScriptEnabled = true
-            this.settings.domStorageEnabled = true
-            this.settings.allowFileAccess = false
-            this.settings.allowContentAccess = false
-            this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            this.settings.userAgentString = DESKTOP_UA
-            this.settings.useWideViewPort = true
-            this.settings.loadWithOverviewMode = true
-            this.settings.setSupportZoom(true)
-            this.settings.builtInZoomControls = true
-            this.settings.displayZoomControls = false
+            AndroidView(
+                factory = ::createWebView,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onReset = null,
+                onRelease = { view ->
+                    webView = null
+                    view.stopLoading()
+                    view.destroy()
+                },
+            )
+            if (failed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = tr("official_page_failed", "登录页加载失败，请检查网络后重试"),
+                        style = MiuixTheme.textStyles.body2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MochiBarButton(text = tr("retry", "重试"), onClick = {
+                        failed = false
+                        webView?.reload()
+                    })
+                }
+            }
+            MochiBarGroup(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                MochiBarGroupItem(
+                    onClick = { webView?.takeIf { it.canGoBack() }?.goBack() },
+                    enabled = canGoBack,
+                ) {
+                    MochiIonicon(
+                        "chevron-back",
+                        size = 20.dp,
+                        contentDescription = tr("official_web_back", "上一页"),
+                        optical = false,
+                    )
+                }
+                MochiBarGroupItem(
+                    onClick = { webView?.takeIf { it.canGoForward() }?.goForward() },
+                    enabled = canGoForward,
+                ) {
+                    MochiIonicon(
+                        "chevron-forward",
+                        size = 20.dp,
+                        contentDescription = tr("official_web_forward", "下一页"),
+                        optical = false,
+                    )
+                }
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun createWebView(context: Context): WebView {
+        val view = WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.userAgentString = DESKTOP_UA
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
             setInitialScale(0)
+            setOnTouchListener { web, event ->
+                // A gesture starting in the webpage belongs to WebView (scroll, zoom, selection).
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    web.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                false
+            }
             val cookieManager = CookieManager.getInstance()
             cookieManager.setAcceptCookie(true)
             cookieManager.setAcceptThirdPartyCookies(this, isQq)
@@ -281,14 +294,20 @@ class OfficialLoginActivity : ComponentActivity() {
                 }
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    failed = false
                     view.evaluateJavascript(FORCE_DESKTOP_JS, null)
                 }
 
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    updateHistory(view)
+                }
+
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) failedState.value = true
+                    if (request.isForMainFrame) failed = true
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
+                    updateHistory(view)
                     view.evaluateJavascript(FORCE_DESKTOP_JS, null)
                     checkLoginCookie()
                 }
@@ -296,49 +315,41 @@ class OfficialLoginActivity : ComponentActivity() {
         }
         webView = view
 
-        root.addView(header)
-        root.addView(view)
-        setContentView(root)
-
-        fun loadLogin() {
-            view.loadUrl(loginUrl, DESKTOP_HEADERS)
-        }
+        val loginUrl = if (isQq) QQ_LOGIN_URL else LOGIN_URL
         val clearCookies = intent.getBooleanExtra(EXTRA_CLEAR_COOKIES, false)
         if (clearCookies) {
             CookieManager.getInstance().removeAllCookies {
                 mainHandler.post {
-                    if (!isFinishing && !isDestroyed) loadLogin()
+                    if (showSheet && webView === view && !isFinishing && !isDestroyed) {
+                        view.loadUrl(loginUrl, DESKTOP_HEADERS)
+                    }
                 }
             }
         } else {
-            loadLogin()
+            view.loadUrl(loginUrl, DESKTOP_HEADERS)
         }
+        return view
+    }
 
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (!submitted) {
-                    checkLoginCookie()
-                    delay(1200)
-                }
-            }
-        }
+    private fun updateHistory(view: WebView) {
+        canGoBack = view.canGoBack()
+        canGoForward = view.canGoForward()
     }
 
     private fun checkLoginCookie() {
-        if (submitted) return
+        if (submitted || !showSheet) return
+        val currentUrl = webView?.url ?: return
         if (isQq) {
             // Let the OAuth redirect finish writing the music session before returning to the app.
-            val page = webView?.url?.let(android.net.Uri::parse)
-            if (page?.host != "y.qq.com" || page.path?.startsWith("/n/ryqq") != true) return
+            val page = android.net.Uri.parse(currentUrl)
+            if (page.host != "y.qq.com" || page.path?.startsWith("/n/ryqq") != true) return
             val cookie = QqSession.loginCookie(
                 listOf("https://y.qq.com", "https://u.y.qq.com", "https://c.y.qq.com").map { origin ->
                     CookieManager.getInstance().getCookie(origin).orEmpty()
                 },
             )
             if (QqSession(cookie).hasCredentials) {
-                submitted = true
-                setResult(RESULT_OK, Intent().putExtra(EXTRA_COOKIE, cookie))
-                finish()
+                completeLogin(cookie)
             }
             return
         }
@@ -350,20 +361,18 @@ class OfficialLoginActivity : ComponentActivity() {
         val cookie = (if (hasMusicU) rawCookies.filterNot { it.substringBefore('=') == "MUSIC_A" } else rawCookies)
             .joinToString("; ")
         if (hasMusicU) {
-            submitted = true
-            setResult(RESULT_OK, Intent().putExtra(EXTRA_COOKIE, cookie))
-            finish()
+            completeLogin(cookie)
         }
+    }
+
+    private fun completeLogin(cookie: String) {
+        submitted = true
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_COOKIE, cookie))
+        showSheet = false
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
-        webView?.let { view ->
-            (view.parent as? ViewGroup)?.removeView(view)
-            view.stopLoading()
-            view.destroy()
-        }
-        webView = null
         CookieManager.getInstance().removeAllCookies(null)
         super.onDestroy()
     }

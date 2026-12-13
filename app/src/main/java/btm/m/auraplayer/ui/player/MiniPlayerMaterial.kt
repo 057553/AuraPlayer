@@ -20,6 +20,7 @@ import btm.m.auraplayer.ui.rememberModuleNavigationMaterial
 import btm.m.auraplayer.ui.miuixHyperGlassSurface
 import btm.m.auraplayer.ui.drawLiquidGlassBackdrop
 import btm.m.auraplayer.ui.liquidNavigationSurfaceTint
+import btm.m.auraplayer.ui.materialElevationShadow
 import btm.m.auraplayer.ui.navigation.NavigationStyle
 import btm.m.auraplayer.ui.navigation.withNavigationHighlight
 import btm.m.auraplayer.ui.softGlassSurface
@@ -130,13 +131,13 @@ internal fun Modifier.miniPlayerMaterial(
     if (!LocalAdvancedMaterialEnabled.current) {
         val fade = (1f - expansion).coerceIn(0f, 1f)
         val solidContainer = if (dark) Color(0xFF242424) else Color(0xFFF5F5F5)
+        val material = rememberModuleNavigationMaterial(style)
         return this
-            .shadow(
+            .materialElevationShadow(
                 elevation = (6 * fade).dp,
                 shape = shape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = .35f * fade),
-                spotColor = Color.Black.copy(alpha = .35f * fade),
+                color = Color.Black.copy(alpha = .35f * fade),
+                material = material,
             )
             .background(morphColor(solidContainer), shape)
     }
@@ -157,7 +158,7 @@ internal fun Modifier.miniPlayerMaterial(
     val backingAlpha = if (settledBaseColor != null) (progress / .24f).coerceIn(0f, 1f) else 0f
     val material = rememberModuleNavigationMaterial(style)
     val surfaceTint = tint.copy(alpha = material.alpha(tint.alpha))
-    return drawLiquidGlassBackdrop(backdrop = backdrop, shape = { shape }, followAppGlassMaterial = false,
+    return drawLiquidGlassBackdrop(backdrop = backdrop, shape = { shape }, followAppGlassMaterial = false, shadowMaterial = material,
         useMochi = navigation.followsLiquidGlassVersion, effects = {
         vibrancy()
         blur(playerMiniBlurRadius(style, material.blur).toPx())

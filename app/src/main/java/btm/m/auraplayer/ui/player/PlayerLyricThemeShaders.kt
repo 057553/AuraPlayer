@@ -465,115 +465,82 @@ uniform float2 uTilt;
 uniform float4 uTintA;
 uniform float4 uTintB;
 
+// A continuous strip of distant offices. Sample the same skyline below the
+// horizon with a broken vertical stretch for reflections on asphalt and water.
+float3 city(float3 sky, float2 p, float seed, float depth) {
+    float x = p.x * (16.0 + depth * 7.0) + seed;
+    float id = floor(x);
+    float u = fract(x);
+    float h = hash21(float2(id,seed));
+    float high = (0.028 + 0.155 * h*h) * (1.0 - 0.32 * depth);
+    float top = high + step(0.26, u) * step(u, 0.71) * 0.011 * step(0.56,h);
+    float mask = (1.0 - smoothstep(top, top+0.0015,p.y)) * step(0.035,u);
+    float3 wall = mix(uTintA.rgb * 0.31, uTintB.rgb, 0.22 + 0.38*depth + 0.08*h);
+    wall *= 0.82 + 0.18 * step(0.24,u);
+    float2 win = float2(u*7.0, p.y*142.0);
+    float lit = hash21(floor(win) + float2(id*17.0,seed));
+    float lights = step(0.69,lit) * step(0.38,fract(win.x)) * step(0.64,fract(win.y));
+    wall += mix(float3(0.5,0.8,0.93), float3(1.0,0.64,0.36),step(0.87,lit)) * lights * (0.11+0.55*uTintB.a);
+    return mix(sky,wall,mask);
+}
+
 half4 main(float2 fragCoord) {
-    float2 res = max(uResolution, float2(1.0));
-    float2 uv = fragCoord / res;
-    float aspect = res.x / res.y;
-
-    float daylight = clamp(uTintA.a, 0.0, 1.0);
-    float nightness = clamp(uTintB.a, 0.0, 1.0);
-    float twilight = clamp(1.0 - abs(daylight - 0.32) * 2.1, 0.0, 1.0) * (1.0 - nightness * 0.55);
-
-    float landscapeMix = clamp((aspect - 0.85) / 0.85, 0.0, 1.0);
-    float horizonY = mix(0.47, 0.495, landscapeMix) + uTilt.y * 0.042;
-    float skyT = clamp(1.0 - uv.y / max(horizonY, 0.08), 0.0, 1.0);
-
-    float3 zenith = uTintA.rgb;
-    float3 horizon = uTintB.rgb;
-    // Soft anime pastel three-stop sky transition
-    float3 midBand = mix(horizon, zenith, 0.42) + float3(0.03, 0.02, 0.06) * twilight;
-    float3 sky = mix(horizon, mix(midBand, zenith, smoothstep(0.28, 0.96, skyT)), smoothstep(0.0, 0.52, skyT));
-
-    float2 sunPos = float2(
-        0.24 - uTilt.x * 0.05,
-        mix(horizonY - 0.03, 0.16, daylight) + uTilt.y * 0.03
-    );
-    float2 sunDelta = (uv - sunPos) * float2(aspect, 1.0);
-    float sunDist = length(sunDelta);
-    float sunGlow = exp(-sunDist * mix(3.2, 5.0, daylight)) * mix(0.20, 0.48, max(daylight, twilight));
-    float sunDisc = smoothstep(0.038, 0.024, sunDist) * mix(0.18, 0.62, max(daylight, twilight));
-    float3 sunTint = mix(float3(1.0, 0.64, 0.40), float3(1.0, 0.94, 0.80), daylight);
-    sky += sunTint * (sunGlow + sunDisc);
-
-    // Subtle crepuscular anime light shafts angling down through the sky
-    float rayAngle = atan(sunDelta.y, sunDelta.x);
-    float shafts = pow(max(0.0, sin(rayAngle * 7.0 + uTime * 0.08) * 0.5 + 0.5), 3.0);
-    float shaftFade = exp(-sunDist * 2.2) * (1.0 - nightness * 0.85) * smoothstep(horizonY + 0.05, 0.05, uv.y);
-    sky += sunTint * shafts * shaftFade * 0.09;
-
-    // Crescent-lit moon with soft pastel halo at night
-    float2 moonPos = float2(0.78 - uTilt.x * 0.04, 0.15 + uTilt.y * 0.03);
-    float moonDist = length((uv - moonPos) * float2(aspect, 1.0));
-    float moonCut = length((uv - (moonPos + float2(0.010 / aspect, -0.006))) * float2(aspect, 1.0));
-    float crescent = (smoothstep(0.026, 0.020, moonDist) - smoothstep(0.024, 0.017, moonCut)) * nightness;
-    float moonHalo = exp(-moonDist * 7.5) * 0.22 * nightness;
-    sky += float3(0.84, 0.92, 1.0) * (max(0.0, crescent) * 0.85 + moonHalo);
-
-    // Anime diamond sparkle stars at night / twilight
-    float starFade = smoothstep(0.28, 0.85, nightness) * smoothstep(0.08, 0.55, skyT);
-    if (starFade > 0.005) {
-        float2 starCoord = uv * float2(105.0 * aspect, 105.0) + uTilt * 2.2;
-        float2 grid = floor(starCoord);
-        float2 cell = fract(starCoord) - 0.5;
-        float h = hash21(grid);
-        if (h > 0.964) {
-            float twinkle = 0.5 + 0.5 * sin(uTime * (1.8 + h * 2.6) + h * 50.0);
-            float diamond = max(abs(cell.x) + abs(cell.y) * 3.0, abs(cell.y) + abs(cell.x) * 3.0);
-            float core = smoothstep(0.22, 0.02, length(cell));
-            float flare = smoothstep(0.45, 0.04, diamond) * 0.55;
-            sky += mix(float3(0.76, 0.88, 1.0), float3(1.0, 0.88, 0.78), fract(h * 17.0)) * (core + flare) * twinkle * starFade * 0.82;
-        }
+    float2 res = max(uResolution,float2(1.0));
+    float2 uv = fragCoord/res;
+    float aspect = res.x/res.y;
+    float wide = smoothstep(0.72,1.6,aspect);
+    float horizon = mix(0.625,0.595,wide) + uTilt.y*0.018;
+    float2 p = float2((uv.x-0.5)*aspect + uTilt.x*0.014, horizon-uv.y);
+    float day = uTintA.a;
+    float night = uTintB.a;
+    float dusk = (1.0-smoothstep(0.28,0.86,day))*(1.0-smoothstep(0.45,1.0,night));
+    float2 sun = float2((0.18-0.31*wide)*aspect,0.123+0.18*day+0.235*night*night);
+    float3 light = mix(float3(1.0,0.72,0.45),float3(1.0,0.98,0.85),day);
+    light = mix(light,float3(0.76,0.91,1.0),night*night);
+    float3 col;
+    if (p.y >= 0.0) {
+        float vertical = smoothstep(0.0,0.60,p.y);
+        float3 middle = mix(uTintB.rgb,uTintA.rgb,0.51) + float3(0.09,0.015,0.095)*dusk;
+        col = mix(uTintB.rgb,middle,smoothstep(0.0,0.245,p.y));
+        col = mix(col,uTintA.rgb,smoothstep(0.19,0.62,p.y));
+        float dist = length(p-sun);
+        col += light * (0.36*exp(-dist*6.0)+0.31*exp(-dist*28.0)) * (1.0-0.62*night);
+        float disc = (0.025+0.007*dusk)*min(1.0,aspect*1.8);
+        col = mix(col,light+0.11,1.0-smoothstep(disc,disc+1.4/res.y,dist));
+        // Wind shears the cloud banks into long, sunlit edges.
+        float2 q = float2(p.x*2.7+0.009*uTime, p.y*13.0+p.x*0.65);
+        float vapor = fbm3(q) + 0.15*vnoise(q*float2(2.0,5.0));
+        float cloud = smoothstep(0.42,0.76,vapor)*(1.0-vertical*0.8);
+        float3 shade = mix(uTintA.rgb,uTintB.rgb,0.25+0.23*day);
+        float rim = 1.0 - smoothstep(0.0,0.17,abs(vapor-0.56));
+        col = mix(col, mix(shade,light,rim*(0.2+0.66*exp(-dist*4.0))), cloud*0.53);
+        float2 grid = p*62.0;
+        float star = hash21(floor(grid));
+        float r = length(fract(grid)-float2(0.22+0.52*star,0.32+0.39*fract(star*83.0)));
+        col += smoothstep(0.977,1.0,star)*(1.0-smoothstep(0.0,0.095,r))*night*night*vertical;
+        float dx = abs(p.x + 0.11*aspect);
+        float ridge = 0.065 + 0.041*fbm3(float2(p.x*8.0,1.0));
+        float peak = 0.168 - 0.44*max(0.0,dx-0.012) + 0.003*vnoise(p*120.0);
+        float3 mountain = mix(uTintA.rgb,uTintB.rgb,0.53);
+        mountain += light*smoothstep(0.134,0.166,p.y+0.014*vnoise(p*90.0))*0.27*(1.0-night);
+        col = mix(col,mountain,0.66*(1.0-smoothstep(max(peak,ridge),max(peak,ridge)+0.003,p.y)));
+    } else {
+        float t = -p.y;
+        float ripple = vnoise(float2(p.x*28.0,t*280.0+uTime*0.59))-0.5;
+        p.x += ripple*(0.018+0.18*t);
+        float streak = vnoise(float2(p.x*68.0,t*3.0));
+        p.y = t*(0.18+0.52*streak) + 0.008*ripple;
+        col = mix(uTintB.rgb,uTintA.rgb,0.66);
+        col = city(col,p,29.0,1.0);
+        col = city(col,p,7.0,0.0);
+        col += light*exp(-abs(p.x-sun.x)*22.0)*(0.28+ripple*0.35);
+        col = mix(float3(0.032,0.053,0.086),col,(0.66+0.24*ripple)*(1.0-smoothstep(0.0,0.54,t)));
+        return half4(half3(col+filmDither(fragCoord)),1.0);
     }
-
-    // Cel-shaded Makoto Shinkai style flat-bottom billowing cumulonimbus clouds!
-    float cloudFloor = smoothstep(horizonY - 0.02, horizonY - 0.14, uv.y) * smoothstep(0.02, 0.26, uv.y);
-    float2 cUv = float2(uv.x * 1.9 * aspect + uTime * 0.010 + uTilt.x * 0.04, uv.y * 4.4 + uTilt.y * 0.02);
-    float cShape = fbm3(cUv) * 0.65 + fbm3(cUv * 2.3 + float2(-uTime * 0.006, 3.1)) * 0.35;
-    float cShifted = fbm3(cUv + float2(0.04, 0.09)) * 0.65 + fbm3((cUv + float2(0.04, 0.09)) * 2.3) * 0.35;
-    float cloudAlpha = smoothstep(0.48, 0.54, cShape * cloudFloor + 0.14 * (1.0 - uv.y / max(horizonY, 0.1)) * cloudFloor);
-    // Crisp quantized 2-tone cel lighting across cloud puffs (sunlit cream rim vs cool periwinkle shadow).
-    float cloudLit = smoothstep(-0.04, 0.06, cShape - cShifted + 0.025);
-    float3 cloudShadowCol = mix(
-        mix(float3(0.46, 0.56, 0.78), float3(0.54, 0.38, 0.58), twilight),
-        float3(0.14, 0.17, 0.30),
-        nightness * 0.88
-    );
-    float3 cloudLitCol = mix(
-        mix(float3(0.95, 0.96, 1.0), float3(1.0, 0.76, 0.62), twilight),
-        float3(0.24, 0.28, 0.44),
-        nightness * 0.86
-    );
-    float3 celCloud = mix(cloudShadowCol, cloudLitCol, cloudLit);
-    sky = mix(sky, celCloud, cloudAlpha * mix(0.45, 0.74, max(daylight, twilight)));
-
-    // Crisp Kanto mountain ridge & snow-capped Mt. Fuji silhouette, responsive across portrait and landscape
-    float fujiX = (uv.x - (mix(0.26, 0.22, landscapeMix) - uTilt.x * 0.02)) * min(aspect, 1.45);
-    float ridge = 0.016 * sin(uv.x * mix(8.0, 13.0, landscapeMix) + 1.2) + 0.009 * cos(uv.x * 20.0);
-    float fujiCone = max(0.0, 0.056 - abs(fujiX) * 0.46);
-    float mtnHeight = horizonY - max(ridge * smoothstep(0.15, 0.55, uv.y), fujiCone) * 0.70;
-    float inMountain = smoothstep(mtnHeight + 0.0025, mtnHeight - 0.0025, uv.y) * step(uv.y, horizonY + 0.012);
-    float snowMask = smoothstep(0.024, 0.030, fujiCone) * inMountain;
-    float3 mtnBase = mix(horizon * 0.72, float3(0.10, 0.13, 0.26), 0.42 + 0.46 * nightness);
-    float3 snowCol = mix(float3(0.92, 0.95, 1.0), float3(1.0, 0.78, 0.70), twilight);
-    mtnBase = mix(mtnBase, snowCol, snowMask * (1.0 - nightness * 0.72));
-    sky = mix(sky, mtnBase, inMountain * 0.78);
-
-    // Lower urban base bed under 3D anime streetscapes
-    float belowHorizon = smoothstep(horizonY - 0.006, horizonY + 0.04, uv.y);
-    float3 groundBase = mix(
-        mix(horizon * 0.36, float3(0.06, 0.08, 0.14), 0.65),
-        float3(0.03, 0.04, 0.08),
-        nightness
-    );
-    float3 col = mix(sky, groundBase, belowHorizon);
-
-    // Subtle soft readability vignette while keeping anime pastel clarity
-    float vig = 1.0 - smoothstep(0.32, 1.04, length((uv - 0.5) * float2(1.04, 0.92)));
-    col *= 0.72 + 0.28 * vig;
-    float centerDamp = exp(-length((uv - float2(0.5, 0.52)) * float2(1.18, 0.85)) * 1.9);
-    col = mix(col, col * 0.82 + float3(0.02, 0.03, 0.06), centerDamp * mix(0.24, 0.08, nightness));
-    col += filmDither(fragCoord);
-    return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
+    col = city(col,p,29.0,1.0);
+    col = city(col,p,7.0,0.0);
+    col = mix(col,uTintB.rgb,0.36*exp(-p.y*14.0));
+    return half4(half3(clamp(col+filmDither(fragCoord),0.0,1.0)),1.0);
 }
 """
 

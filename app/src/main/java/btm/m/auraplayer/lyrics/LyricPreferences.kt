@@ -6,6 +6,11 @@ enum class LyricSize(val scale: Float) {
     EXTRA_SMALL(.65f), SMALL(.8f), REGULAR(.9f), LARGE(1f), EXTRA_LARGE(1.2f);
 }
 
+internal val CUSTOM_LYRIC_SCALE_RANGE = .01f..5f
+internal const val DEFAULT_CUSTOM_LYRIC_SCALE = 1f
+internal const val PLAYER_MAIN_LYRIC_SP = 30f
+internal const val PLAYER_SECONDARY_LYRIC_SP = 17f
+
 internal enum class LyricReaderBackgroundStyle { DEFAULT, AURORA, BLUR, AURORA_BLUR, COLOR }
 
 internal enum class LyricReaderBackgroundColorMode { DEFAULT, FOLLOW_COVER, CUSTOM }
@@ -17,7 +22,13 @@ class LyricPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("aura.lyrics", Context.MODE_PRIVATE)
     var size: LyricSize
         get() = LyricSize.entries.firstOrNull { it.name == prefs.getString("size", null) } ?: LyricSize.LARGE
-        set(value) { prefs.edit().putString("size", value.name).apply() }
+        set(value) { prefs.edit().putString("size", value.name).putBoolean("use_custom_scale", false).apply() }
+
+    internal val usesCustomScale: Boolean get() = prefs.getBoolean("use_custom_scale", false)
+    internal var customScale: Float
+        get() = prefs.getFloat("custom_scale", DEFAULT_CUSTOM_LYRIC_SCALE)
+            .takeIf { it in CUSTOM_LYRIC_SCALE_RANGE } ?: DEFAULT_CUSTOM_LYRIC_SCALE
+        set(value) { prefs.edit().putFloat("custom_scale", value).putBoolean("use_custom_scale", true).apply() }
 }
 
 /** Options for the full-screen lyric reader. Null keeps the currently-playing setting. */

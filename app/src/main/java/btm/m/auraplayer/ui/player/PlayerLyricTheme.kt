@@ -398,8 +398,8 @@ internal fun lyricThemeSpec(theme: LyricTheme): LyricThemeSpec = when (theme) {
         secondaryInkColor = Color(0xFFC3D7F4),
         accentArgb = 0xFFFF8844.toInt(),
         secondaryAccentArgb = 0xFF4CD8FF.toInt(),
-        glowArgb = 0x99FF7D45.toInt(),
-        glowRadiusDp = 10f,
+        glowArgb = 0xB508101F.toInt(),
+        glowRadiusDp = 5f,
         wordGlowBoost = 1.38f,
         depthBlurMultiplier = 1.30f,
         cameraTiltXDeg = 16f,
@@ -416,7 +416,7 @@ internal fun lyricThemeSpec(theme: LyricTheme): LyricThemeSpec = when (theme) {
         pvEffect = LyricPvEffect.TOKYO_SKYLINE,
         heroScale = 1.13f,
         entrySlideDp = 24f,
-        watermarkAlpha = 0.07f,
+        watermarkAlpha = 0f,
         staggerPattern = listOf(0.04f, 0.70f, 0.12f, 0.78f, 0.28f),
         tiltPatternDeg = listOf(-2.4f, 2.6f, -1.6f, 2.0f, -1.8f),
     )
@@ -456,8 +456,6 @@ internal fun PlayerLyricThemeBackdrop(
             )
         }
     }
-    val tokyoBlueprint = remember { TokyoCityBlueprint() }
-    val tokyoScratch = remember { TokyoRenderScratch() }
     var previousWalkBlend by remember { mutableStateOf(resolveTokyoWalkBlend(tokyoSceneLandmark, phase)) }
     var initializedLandmark by remember { mutableStateOf(tokyoSceneLandmark) }
     val walkMorph = remember { Animatable(1f) }
@@ -482,8 +480,10 @@ internal fun PlayerLyricThemeBackdrop(
             val shaderRenderer = remember(current) {
                 agslShaderSourceForLyricTheme(current)?.let(::LyricThemeShaderRenderer)
             }
+            val tokyoScratch = if (current == LyricTheme.TOKYO_CITYSCAPE) remember { TokyoRenderScratch() } else null
             val tokyoLighting = if (current == LyricTheme.TOKYO_CITYSCAPE) {
-                resolveCurrentTokyoLighting(tokyoSceneTime)
+                val minute = if (tokyoSceneTime == TokyoSceneTime.FOLLOW_SYSTEM) System.currentTimeMillis() / 60_000L else 0L
+                remember(tokyoSceneTime, minute) { resolveCurrentTokyoLighting(tokyoSceneTime) }
             } else {
                 null
             }
@@ -531,14 +531,12 @@ internal fun PlayerLyricThemeBackdrop(
                         LyricTheme.FADED_FILM -> drawFadedFilm(phase, particles, drewShader)
                         LyricTheme.TOKYO_CITYSCAPE -> drawTokyoCityscapeScene(
                             scope = this,
-                            lighting = tokyoLighting ?: resolveCurrentTokyoLighting(tokyoSceneTime),
+                            lighting = checkNotNull(tokyoLighting),
                             phase = phase,
                             spatialTilt = spatialTilt,
-                            blend = 1f,
-                            walkBlend = activeWalkBlend ?: resolveTokyoWalkBlend(tokyoSceneLandmark, phase),
+                            walkBlend = checkNotNull(activeWalkBlend),
                             drawFallbackSky = !drewShader,
-                            blueprint = tokyoBlueprint,
-                            scratch = tokyoScratch,
+                            scratch = checkNotNull(tokyoScratch),
                         )
                     }
                 }

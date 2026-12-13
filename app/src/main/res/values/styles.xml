@@ -8,4 +8,10 @@
         <item name="android:colorAccent">#7962D9</item>
         <item name="android:windowBackground">#F5F4F8</item>
     </style>
+    <style name="Theme.Aura.OfficialLogin" parent="Theme.Aura">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

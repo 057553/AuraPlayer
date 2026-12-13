@@ -51,6 +51,9 @@ internal object NavigationMaterialCodec {
                     else item.optBoolean("dispersion", defaults.dispersion ?: false),
                 selectionOpacity = item.optInt("selectionOpacity", defaults.selectionOpacity),
                 pressBoost = item.optInt("pressBoost", defaults.pressBoost),
+                shadowOpacity = item.optInt("shadowOpacity", defaults.shadowOpacity),
+                shadowRadius = item.optInt("shadowRadius", defaults.shadowRadius),
+                shadowOffset = item.optInt("shadowOffset", defaults.shadowOffset),
         ).normalized()
     }
 
@@ -68,6 +71,9 @@ internal object NavigationMaterialCodec {
                 put("highlight", material.highlight)
                 put("dispersion", material.dispersion ?: JSONObject.NULL)
                 put("selectionOpacity", material.selectionOpacity); put("pressBoost", material.pressBoost)
+                put("shadowOpacity", material.shadowOpacity)
+                put("shadowRadius", material.shadowRadius)
+                put("shadowOffset", material.shadowOffset)
         }
     }
 }

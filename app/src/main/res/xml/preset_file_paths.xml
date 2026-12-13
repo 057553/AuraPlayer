@@ -4,4 +4,5 @@
     <cache-path name="lyrics" path="lyric-share/" />
     <cache-path name="posters" path="poster-share/" />
     <cache-path name="hdr_cover" path="hdr-cover-share/" />
+    <cache-path name="logs" path="log-share/" />
 </paths>

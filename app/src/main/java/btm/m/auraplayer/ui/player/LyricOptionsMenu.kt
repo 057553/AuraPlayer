@@ -116,7 +116,7 @@ internal fun LyricOptionsMenu(
                         Text(tr("lyrics_size", "歌词大小"), color = menuInk.copy(alpha = .65f), fontSize = 12.sp,
                             modifier = Modifier.padding(start = 18.dp, bottom = 4.dp))
                         LyricSize.entries.forEach { size ->
-                            OptionRow(lyricSizeLabel(size), model.lyricSize == size, enabled = expanded, inkColor = menuInk) {
+                            OptionRow(lyricSizeLabel(size), !model.usesCustomLyricScale && model.lyricSize == size, enabled = expanded, inkColor = menuInk) {
                                 model.changeLyricSize(size)
                             }
                         }

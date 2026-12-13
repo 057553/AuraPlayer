@@ -175,7 +175,7 @@ internal fun OneUiPlayerProgressSlider(
     val displayed = if (dragging) dragFraction else valueState
 
     Canvas(
-        modifier = modifier.playerScrubGesture(
+        modifier = modifier.rainContact(track = trackThickness).playerScrubGesture(
             enabled = enabled,
             displayedValue = displayed,
             label = label,
@@ -252,6 +252,7 @@ internal fun OneUiPlayerPlayPauseButton(
     Box(
         modifier = Modifier
             .size(touchSize)
+            .rainContact(corner = corner)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(corner))
             .background(colors.accentDeep)
@@ -288,6 +289,7 @@ internal fun OneUiPlayerTransportButton(
     Box(
         modifier = Modifier
             .size(touchSize)
+            .rainContact(corner = touchSize / 2f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(colors.cardAlt)

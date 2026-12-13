@@ -28,6 +28,9 @@ internal fun OtherSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
         item("general") {
             Group(tr("other_general", "常规")) {
                 Preference(tr("performance_monitor", "性能监控")) { open("performance_monitor") }
+                SettingsHighlightItem("app_logs") {
+                    Preference(tr("app_logs", "运行日志")) { open("app_logs") }
+                }
                 SettingsHighlightItem("haptic_strength") {
                     GlassDropdownPreference(
                         title = hapticTitle,

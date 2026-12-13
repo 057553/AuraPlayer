@@ -23,15 +23,15 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.ToFloatPcmAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.pow
 
 @UnstableApi
 class UsbExclusiveAudioSink(
-    private val delegate: DefaultAudioSink,
+    private val delegate: AudioSink,
     private val context: Context,
     private val isExclusiveEnabled: () -> Boolean,
     private val bufferMsProvider: () -> Int = { 100 },
@@ -43,6 +43,7 @@ class UsbExclusiveAudioSink(
     private val usbAudioDevice = UsbAudioDevice.getInstance(context)
     private val usbLock = Any()
     private val sonicProcessor = SonicAudioProcessor()
+    private val sonicInputConverter = ToFloatPcmAudioProcessor()
     private val fixedRateResampler = UsbStereoResampler()
 
     @Volatile
@@ -67,6 +68,7 @@ class UsbExclusiveAudioSink(
 
     @Volatile
     private var usbStartMediaTimeUs: Long = 0L
+    private var usbStartFrame = 0L
 
     @Volatile
     private var usbStartMediaTimeNeedsInit: Boolean = true
@@ -192,6 +194,7 @@ class UsbExclusiveAudioSink(
 
         if (usbStartMediaTimeNeedsInit) {
             usbStartMediaTimeUs = maxOf(0L, presentationTimeUs)
+            usbStartFrame = stream.framesWritten
             usbStartMediaTimeNeedsInit = false
         }
 
@@ -199,9 +202,14 @@ class UsbExclusiveAudioSink(
             return false
         }
 
-        val pcmSource: ByteBuffer = if (isSonicActive() && sonicConfigured) {
-            val duplicate = buffer.duplicate()
-            sonicProcessor.queueInput(duplicate)
+        val applySonic = sonicConfigured && sonicProcessor.isActive
+        val pcmSource: ByteBuffer = if (applySonic) {
+            val duplicate = buffer.duplicate().order(buffer.order())
+            val input = if (sonicInputConverter.isActive) {
+                sonicInputConverter.queueInput(duplicate)
+                sonicInputConverter.output
+            } else duplicate
+            sonicProcessor.queueInput(input)
             val out = sonicProcessor.output
             if (!out.hasRemaining()) {
                 buffer.position(buffer.limit())
@@ -211,11 +219,12 @@ class UsbExclusiveAudioSink(
         } else {
             buffer.slice().order(buffer.order())
         }
+        val encoding = if (applySonic && sonicInputConverter.isActive) C.ENCODING_PCM_FLOAT else currentEncoding
 
         if (activeUsbSampleRate != currentInputSampleRate && currentInputSampleRate > 0 && activeUsbSampleRate > 0) {
             val resampled = fixedRateResampler.process(
                 pcm = pcmSource,
-                encoding = currentEncoding,
+                encoding = encoding,
                 inputChannels = currentInputChannelCount,
                 inputRate = currentInputSampleRate,
                 outputRate = activeUsbSampleRate,
@@ -224,7 +233,7 @@ class UsbExclusiveAudioSink(
                 thread.enqueueFloat(resampled)
             }
         } else {
-            enqueueToUsbThread(thread, pcmSource, currentEncoding, currentInputChannelCount, activeUsbChannels)
+            enqueueToUsbThread(thread, pcmSource, encoding, currentInputChannelCount, activeUsbChannels)
         }
 
         buffer.position(buffer.limit())
@@ -235,13 +244,14 @@ class UsbExclusiveAudioSink(
         val stream = usbAudioStream
         if (isExclusiveEnabled() && stream?.isAlive == true && activeUsbSampleRate > 0) {
             if (usbStartMediaTimeNeedsInit) return AudioSink.CURRENT_POSITION_NOT_SET
-            val frames = stream.framesWritten
-            val elapsedUs = frames * C.MICROS_PER_SECOND / activeUsbSampleRate
-            val speed = currentPlaybackParameters.speed.takeIf { it > 0f } ?: 1f
-            return usbStartMediaTimeUs + (elapsedUs * speed).toLong()
+            return usbMediaTimeUs(stream.framesWritten)
         }
         return super.getCurrentPositionUs(sourceEnded)
     }
+
+    private fun usbMediaTimeUs(frame: Long): Long =
+        usbStartMediaTimeUs + ((frame - usbStartFrame).coerceAtLeast(0L) *
+            (C.MICROS_PER_SECOND.toDouble() / activeUsbSampleRate) * currentPlaybackParameters.speed).toLong()
 
     override fun hasPendingData(): Boolean {
         val stream = usbAudioStream
@@ -252,10 +262,18 @@ class UsbExclusiveAudioSink(
     }
 
     override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+        if (playbackParameters == currentPlaybackParameters) return
+        if (!usbStartMediaTimeNeedsInit && activeUsbSampleRate > 0) {
+            usbAudioStream?.framesWritten?.let { frame ->
+                usbStartMediaTimeUs = usbMediaTimeUs(frame)
+                usbStartFrame = frame
+            }
+        }
         currentPlaybackParameters = playbackParameters
         if (sonicConfigured) {
             sonicProcessor.setSpeed(playbackParameters.speed)
             sonicProcessor.setPitch(playbackParameters.pitch)
+            sonicProcessor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         }
         super.setPlaybackParameters(playbackParameters)
     }
@@ -572,12 +590,19 @@ class UsbExclusiveAudioSink(
     }
 
     private fun configureSonic(sampleRate: Int, channels: Int, encoding: Int) {
+        sonicInputConverter.reset()
         sonicConfigured = runCatching {
             if (sampleRate <= 0 || channels <= 0) {
                 sonicProcessor.reset()
                 false
             } else {
-                sonicProcessor.configure(AudioProcessor.AudioFormat(sampleRate, channels, encoding))
+                val inputFormat = AudioProcessor.AudioFormat(sampleRate, channels, encoding)
+                val sonicFormat = if (encoding == C.ENCODING_PCM_24BIT || encoding == C.ENCODING_PCM_32BIT) {
+                    sonicInputConverter.configure(inputFormat).also {
+                        sonicInputConverter.flush(AudioProcessor.StreamMetadata.DEFAULT)
+                    }
+                } else inputFormat
+                sonicProcessor.configure(sonicFormat)
                 sonicProcessor.setSpeed(currentPlaybackParameters.speed)
                 sonicProcessor.setPitch(currentPlaybackParameters.pitch)
                 sonicProcessor.flush(AudioProcessor.StreamMetadata.DEFAULT)
@@ -585,9 +610,6 @@ class UsbExclusiveAudioSink(
             }
         }.getOrDefault(false)
     }
-
-    private fun isSonicActive(): Boolean =
-        currentPlaybackParameters.speed != 1f || currentPlaybackParameters.pitch != 1f
 
     private fun enqueueToUsbThread(
         thread: UsbStreamingThread,
