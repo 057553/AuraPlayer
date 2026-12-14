@@ -89,8 +89,8 @@ fun KugouSettingsPage(
 }
 
 fun LazyListScope.kugouCloudItems(model: AuraViewModel, logins: KugouLoginLaunchers) {
-    val account = model.kugouAccount
     item(key = "kugou_account") {
+        val account = model.kugouAccount
         SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
             if (account == null) {
                 Preference(
@@ -131,23 +131,26 @@ fun LazyListScope.kugouCloudItems(model: AuraViewModel, logins: KugouLoginLaunch
             }
         }
     }
-    if (model.savedKugouAccounts.size > 1) {
-        item(key = "kugou_accounts") {
+    item(key = "kugou_accounts") {
+        val saved = model.savedKugouAccounts
+        val currentId = model.kugouAccount?.userId
+        if (saved.size > 1) {
             Group(tr("account", "账号")) {
-                model.savedKugouAccounts.forEach { saved ->
+                saved.forEach { account ->
                     Preference(
-                        title = saved.nickname,
-                        summary = if (saved.userId == account?.userId) tr("current_account", "当前账号")
-                        else "酷狗 ${saved.userId}",
-                    ) { model.switchKugouAccount(saved.userId) }
-                    if (saved.userId != account?.userId) {
-                        Preference(title = tr("delete_account", "删除该账号")) { model.deleteKugouAccount(saved.userId) }
+                        title = account.nickname,
+                        summary = if (account.userId == currentId) tr("current_account", "当前账号")
+                        else "酷狗 ${account.userId}",
+                    ) { model.switchKugouAccount(account.userId) }
+                    if (account.userId != currentId) {
+                        Preference(title = tr("delete_account", "删除该账号")) { model.deleteKugouAccount(account.userId) }
                     }
                 }
             }
         }
     }
     item(key = "kugou_daily") {
+        val account = model.kugouAccount
         Group(tr("kugou_daily_reward", "每日概念版 VIP")) {
             val record = model.kugouDaily
             val today = KugouDailyPolicy.dayKeyNow()
