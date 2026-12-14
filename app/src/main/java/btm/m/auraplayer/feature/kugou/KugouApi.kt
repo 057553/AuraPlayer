@@ -643,6 +643,86 @@ class KugouApi(
         )
     }
 
+
+    /**
+     * Trades a QQ `openid`/`access_token` pair for a KuGou app session.
+     *
+     * Used by the WebView login: QQ's own page produces the pair (and the redirect to
+     * `auth://tauth.qq.com/#access_token=…&openid=…`), so we never have to reproduce its polling.
+     */
+    suspend fun loginByQqTicket(openid: String, accessToken: String, cookie: String = ""): KugouAccount =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val tempKey = buildString(16) {
+                val random = java.security.SecureRandom()
+                repeat(16) { append("0123456789abcdef"[random.nextInt(16)]) }
+            }
+            val key = KugouCrypto.md5Hex(tempKey).take(32)
+            val iv = key.takeLast(16)
+            val sealedToken = KugouCrypto.aesCbcEncryptHex(
+                JSONObject().put("access_token", accessToken).toString(),
+                key,
+                iv,
+            )
+            val identity = device()
+            val t2 = KugouCrypto.aesCbcEncryptHex(
+                listOf(identity.guid, "0f607264fc6318a92b9e13c65db7cd3c", identity.mac, identity.dev, now).joinToString("|"),
+                KugouCrypto.LOGIN_T2_KEY,
+                KugouCrypto.LOGIN_T2_IV,
+            )
+            val t1 = KugouCrypto.aesCbcEncryptHex("|$now", KugouCrypto.LOGIN_T1_KEY, KugouCrypto.LOGIN_T1_IV)
+            val body = JSONObject()
+                .put("dev", identity.dev)
+                .put("force_login", 1)
+                .put("partnerid", 1)
+                .put("clienttime_ms", now)
+                .put("t1", t1)
+                .put("t2", t2)
+                .put("t3", KugouCrypto.LOGIN_T3)
+                .put("third_appid", QQ_LITE_APPID)
+                .put("openid", openid)
+                .put("params", sealedToken)
+                .put(
+                    "pk",
+                    KugouCrypto.rsaRawEncryptHex(
+                        KugouCrypto.LITE_RSA_PUBLIC_KEY,
+                        JSONObject().put("clienttime_ms", now).put("key", tempKey).toString(),
+                    ).uppercase(),
+                )
+            val reply = request(
+                path = "/v6/login_by_openplat",
+                method = "POST",
+                body = body,
+                headers = buildMap {
+                    put("x-router", "login.user.kugou.com")
+                    if (cookie.isNotBlank()) put("Cookie", cookie)
+                },
+                includeIdentity = false,
+            )
+            val data = reply.json.optJSONObject("data") ?: throw CloudApiException(0, "QQ_LOGIN_NO_DATA")
+            var token = data.optString("token").orEmpty()
+            var userId = data.optLong("userid", 0L)
+            var vipType = data.optInt("vip_type", 0)
+            var vipToken = data.optString("vip_token").orEmpty()
+            data.optString("secu_params").takeIf { it.isNotBlank() }?.let { secured ->
+                KugouCrypto.aesCbcDecryptHexToObject(secured, key, iv)?.let { decoded ->
+                    if (token.isBlank()) token = decoded.optString("token").orEmpty()
+                    if (userId <= 0L) userId = decoded.optLong("userid", 0L)
+                    if (vipType <= 0) vipType = decoded.optInt("vip_type", 0)
+                    if (vipToken.isBlank()) vipToken = decoded.optString("vip_token").orEmpty()
+                }
+            }
+            if (token.isBlank() || userId <= 0L) throw CloudApiException(0, "QQ_LOGIN_INCOMPLETE")
+            KugouAccount(
+                userId = userId,
+                nickname = KugouJson.name(data, "nickname", "username").ifBlank { "酷狗 $userId" },
+                avatar = KugouJson.cover(KugouJson.str(data, "pic")),
+                token = token,
+                vipType = vipType,
+                vipToken = vipToken,
+            )
+        }
+
     // ---------------------------------------------------------------- account
 
     /** Signed-in profile plus the VIP state the tracker cares about. */

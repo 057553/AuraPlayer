@@ -135,7 +135,7 @@ fun rememberKugouLoginLaunchers(model: AuraViewModel): KugouLoginLaunchers {
         KugouLoginLaunchers(
             web = { webLauncher.launch(KugouWebLoginActivity.createIntent(context)) },
             qr = { qrLauncher.launch(KugouLoginActivity.createIntent(context)) },
-            qq = { qqLauncher.launch(KugouQqLoginActivity.createIntent(context)) },
+            qq = { qqLauncher.launch(KugouQqWebLoginActivity.createIntent(context)) },
         )
     }
 }

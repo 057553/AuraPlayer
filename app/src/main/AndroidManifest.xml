@@ -58,6 +58,10 @@
         <activity android:name=".ui.KugouLoginActivity"
             android:exported="false"
             android:theme="@style/Theme.Aura.OfficialLogin" />
+        <activity android:name=".ui.KugouQqWebLoginActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Aura.OfficialLogin" />
         <activity android:name=".ui.KugouQqLoginActivity"
             android:exported="false"
             android:theme="@style/Theme.Aura.OfficialLogin" />
