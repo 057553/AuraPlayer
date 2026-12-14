@@ -435,31 +435,42 @@ class KugouApi(
             ?.let { inner -> Regex("'([^']*)'").findAll(inner).map { it.groupValues[1] }.toList() }
             ?: throw CloudApiException(0, "QQ_POLL_UNREADABLE")
         when (parts.getOrNull(0)) {
-            "66" -> return@withContext KugouQrState.Waiting
-            "65" -> return@withContext KugouQrState.Expired
             "0" -> Unit
+            "1" -> return@withContext KugouQrState.Scanned
+            "65", "67" -> return@withContext KugouQrState.Expired
             else -> return@withContext KugouQrState.Waiting
         }
-        var openid = Regex("openid=([^&#]+)").find(parts.getOrNull(2).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
-        var accessToken = Regex("access_token=([^&#]+)").find(parts.getOrNull(2).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
-        var next = parts.getOrNull(2).orEmpty().let { if (it.startsWith("http")) it else "https://$it" }
+        var landing = parts.getOrNull(2).orEmpty()
+        var openid = Regex("openid=([^&#]+)").find(landing)?.groupValues?.getOrNull(1).orEmpty()
+        var accessToken = Regex("access_token=([^&#]+)").find(landing)?.groupValues?.getOrNull(1).orEmpty()
+        var next = if (landing.startsWith("http")) landing else "https://u.y.qq.com/$landing"
         var hops = 0
-        while ((openid.isBlank() || accessToken.isBlank()) && hops < 6) {
-            val (hopBytes, hopCookies, location) = qqRequest(next, cookie, login.xloginUrl, follow = false)
+        while ((openid.isBlank() || accessToken.isBlank()) && hops < 10) {
+            val (hopBytes, hopCookies, location) = runCatching {
+                qqRequest(next, cookie, login.xloginUrl, follow = false)
+            }.getOrElse { break }
             cookie = cookieCookieString(cookie, hopCookies)
-            openid = Regex("openid=([^&#]+)").find(next)?.groupValues?.getOrNull(1) ?: openid
-            accessToken = Regex("access_token=([^&#]+)").find(next)?.groupValues?.getOrNull(1) ?: accessToken
+            val text = String(hopBytes, Charsets.UTF_8)
+            Regex("openid=([^&#]+)").find(next)?.groupValues?.getOrNull(1)?.let { openid = it }
+            Regex("access_token=([^&#]+)").find(next)?.groupValues?.getOrNull(1)?.let { accessToken = it }
             if (openid.isNotBlank() && accessToken.isNotBlank()) break
-            if (location.isBlank()) {
-                val text = String(hopBytes, Charsets.UTF_8)
-                openid = Regex("openid[\"']?[:=][\"']?([^&\"'\\s]+)").find(text)?.groupValues?.getOrNull(1) ?: openid
-                accessToken = Regex("access_token[\"']?[:=][\"']?([^&\"'\\s]+)").find(text)?.groupValues?.getOrNull(1) ?: accessToken
-                break
-            }
-            next = if (location.startsWith("http")) location else next.substringBefore('/', "https://xui.ptlogin2.qq.com") + location
+            Regex("openid[\"']?[:=][\"']?([^&\"'\\s]+)").find(text)?.groupValues?.getOrNull(1)?.let { openid = it }
+            Regex("access_token[\"']?[:=][\"']?([^&\"'\\s]+)").find(text)?.groupValues?.getOrNull(1)?.let { accessToken = it }
+            if (openid.isNotBlank() && accessToken.isNotBlank()) break
+            if (location.isBlank()) break
+            // The final hop of QQ's chain is the custom scheme `auth://tauth.qq.com/#openid=..&access_token=..`,
+            // so the ticket has to be read out of Location itself, before we try to fetch it.
+            Regex("openid=([^&#]+)").find(location)?.groupValues?.getOrNull(1)?.let { openid = it }
+            Regex("access_token=([^&#]+)").find(location)?.groupValues?.getOrNull(1)?.let { accessToken = it }
+            if (openid.isNotBlank() && accessToken.isNotBlank()) break
+            next = runCatching { java.net.URI(next).resolve(location).toString() }
+                .getOrElse { if (location.startsWith("http")) location else next }
             hops++
         }
-        if (openid.isBlank() || accessToken.isBlank()) throw CloudApiException(0, "QQ_TICKET_MISSING")
+        if (openid.isBlank() || accessToken.isBlank()) {
+            val host = runCatching { java.net.URI(landing).host.orEmpty() }.getOrDefault("")
+            throw CloudApiException(0, "QQ_TICKET_MISSING($host, hops=$hops)")
+        }
         val now = System.currentTimeMillis()
         val tempKey = buildString(16) {
             val random = java.security.SecureRandom()

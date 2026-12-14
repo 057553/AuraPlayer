@@ -122,6 +122,13 @@ class KugouQqLoginActivity : ComponentActivity() {
         return root
     }
 
+    private fun log(line: String) {
+        android.util.Log.d("KugouQq", line)
+        runCatching {
+            java.io.File(filesDir, "kugou-qq.log").appendText("${System.currentTimeMillis()} $line\n")
+        }
+    }
+
     private fun requestCode() {
         if (finished) return
         pollJob?.cancel()
@@ -130,11 +137,13 @@ class KugouQqLoginActivity : ComponentActivity() {
         pollJob = lifecycleScope.launch {
             while (!finished) {
                 val qr = runCatching { api.qqQrCreate() }.getOrElse { error ->
+                    log("create failed: ${error.message}")
                     status.text = "二维码申请失败：${error.message.orEmpty().ifBlank { "网络错误" }}"
                     retry.isEnabled = true
                     return@launch
                 }
                 session = qr
+                log("create ok qrsig=${qr.qrsig.take(6)}…")
                 val bytes = runCatching { Base64.decode(qr.imageBase64, Base64.DEFAULT) }.getOrNull()
                 val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 image.setImageBitmap(bitmap)
@@ -142,13 +151,30 @@ class KugouQqLoginActivity : ComponentActivity() {
                 retry.isEnabled = true
 
                 var regenerate = false
+                var failures = 0
                 while (!finished && !regenerate) {
-                    when (val state = runCatching { api.qqQrCheck(qr) }.getOrNull()) {
+                    val result = runCatching { api.qqQrCheck(qr) }
+                    val state = result.getOrNull()
+                    result.exceptionOrNull()?.let { error ->
+                        failures++
+                        log("check failed($failures): ${error.message}")
+                        status.text = "登录未完成：${error.message.orEmpty().ifBlank { "未知错误" }}（继续等待扫码）"
+                        if (failures >= 5) {
+                            status.text = "多次失败：${error.message.orEmpty()}，请点下方按钮重试"
+                            retry.isEnabled = true
+                            return@launch
+                        }
+                    }
+                    when (state) {
                         is KugouQrState.Authorized -> {
+                            log("authorized uid=${state.userId}")
                             complete(state)
                             return@launch
                         }
-                        is KugouQrState.Scanned -> status.text = "已扫码，请在 QQ 里确认登录"
+                        is KugouQrState.Scanned -> {
+                            status.text = "已扫码，请在 QQ 里确认登录"
+                            log("scanned")
+                        }
                         is KugouQrState.Expired -> regenerate = true
                         else -> Unit
                     }
