@@ -212,6 +212,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                         userId = userId,
                         nickname = result.data?.getStringExtra(KugouLoginActivity.EXTRA_NICKNAME).orEmpty(),
                         avatar = result.data?.getStringExtra(KugouLoginActivity.EXTRA_AVATAR).orEmpty(),
+                        cookie = result.data?.getStringExtra(OfficialLoginActivity.EXTRA_COOKIE).orEmpty(),
                     ),
                 )
             }
@@ -1581,7 +1582,12 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                     val workshopSourceTabs = workshopState.installed
                         .filter { it.enabled && it.manifest.category == btm.m.auraplayer.data.WorkshopCategory.SOURCE && it.manifest.sourcePayload != null }
                         .map { it.manifest.localizedName(lang) }
-                    val tabs = listOf(tr("cloud_tab_general", "通用"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")) + workshopSourceTabs
+                    val tabs = listOf(
+                        tr("cloud_tab_general", "通用"),
+                        tr("netease", "网易云音乐"),
+                        tr("qq_music", "QQ音乐"),
+                        tr("kugou_music_concept", "酷狗音乐概念版"),
+                    ) + workshopSourceTabs
                     SoftGlassHeaderTabs(
                         tabs = tabs,
                         selected = cloudTab.coerceIn(0, tabs.lastIndex),
@@ -1755,6 +1761,10 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                         }
                         "cloud_qq_account" -> {
                             cloudTab = 2
+                            highlightController.consume(highlightTarget.nonce)
+                        }
+                        "cloud_kugou_account" -> {
+                            cloudTab = 3
                             highlightController.consume(highlightTarget.nonce)
                         }
                     }

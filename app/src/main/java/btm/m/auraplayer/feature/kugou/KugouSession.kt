@@ -17,6 +17,11 @@ data class KugouAccount(
     val vipType: Int = 0,
     val vipToken: String = "",
     val vipExpireAt: Long = 0L,
+    /**
+     * Cookie jar captured by the official web login (`KuGoo=…`, `token=…`, `userid=…`). Sent with
+     * every request so a web-issued session is treated the same as an app-issued one.
+     */
+    val cookie: String = "",
 ) {
     val hasToken: Boolean get() = token.isNotBlank()
     val vipActive: Boolean
@@ -59,6 +64,7 @@ object KugouSessionCodec {
                 put("vipType", account.vipType)
                 put("vipToken", account.vipToken)
                 put("vipExpireAt", account.vipExpireAt)
+                put("cookie", account.cookie)
             })
         }
         json.put("accounts", array)
@@ -84,6 +90,7 @@ object KugouSessionCodec {
                         vipType = item.optInt("vipType", 0),
                         vipToken = item.optString("vipToken").orEmpty(),
                         vipExpireAt = item.optLong("vipExpireAt", 0L),
+                        cookie = item.optString("cookie").orEmpty(),
                     ),
                 )
             }

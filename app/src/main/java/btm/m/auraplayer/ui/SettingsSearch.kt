@@ -644,6 +644,19 @@ internal fun buildSettingsSearchEntries(
                     target = SettingsSearchTarget.Route("cloud_settings"),
                 ),
             )
+            add(
+                SettingsSearchEntry(
+                    id = "cloud_kugou_account",
+                    category = SettingsSearchCategory.FEATURES,
+                    title = tr("kugou_music_concept", "酷狗音乐概念版"),
+                    path = listOf(cloudTitle),
+                    keywords = listOf(
+                        features, "kugou", "酷狗", "概念版", "登录", "账号", "vip",
+                        tr("kugou_daily_reward", "每日概念版 VIP"),
+                    ),
+                    target = SettingsSearchTarget.Route("cloud_settings"),
+                ),
+            )
         }
         add(
             SettingsSearchEntry(

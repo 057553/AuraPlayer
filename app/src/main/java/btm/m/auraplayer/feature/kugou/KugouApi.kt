@@ -31,7 +31,14 @@ sealed interface KugouQrState {
     data object Waiting : KugouQrState
     data object Scanned : KugouQrState
     data object Expired : KugouQrState
-    data class Authorized(val token: String, val userId: Long, val nickname: String, val avatar: String) : KugouQrState
+    data class Authorized(
+        val token: String,
+        val userId: Long,
+        val nickname: String,
+        val avatar: String,
+        /** Whole `kugou.com` cookie jar captured by the web login; sent along on every request. */
+        val cookie: String = "",
+    ) : KugouQrState
 }
 
 internal class KugouReply(val json: JSONObject, val risk: Boolean)
@@ -81,6 +88,32 @@ class KugouApi(
         return params
     }
 
+    /**
+     * Web (H5) endpoints share the app's parameter contract: without `dfid`/`mid`/`uuid`/`clienttime`
+     * the signature is rejected with `error_code=20010`. The official H5 client injects exactly these
+     * defaults before signing, so every web-signed call goes through here.
+     */
+    private fun webParams(): LinkedHashMap<String, String> {
+        val identity = device()
+        return linkedMapOf(
+            "dfid" to identity.dfid,
+            "mid" to identity.mid,
+            "uuid" to "-",
+            "appid" to KugouSignature.LITE_APPID.toString(),
+            "clientver" to KugouSignature.LITE_CLIENTVER,
+            "clienttime" to (System.currentTimeMillis() / 1000).toString(),
+        )
+    }
+
+    private fun Request.Builder.kugouHeaders(identity: KugouDevice, clienttime: String): Request.Builder {
+        header("User-Agent", UA)
+        header("dfid", identity.dfid)
+        header("mid", identity.mid)
+        header("clienttime", clienttime)
+        account()?.cookie?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
+        return this
+    }
+
     private suspend fun request(
         path: String,
         baseUrl: String = GATEWAY,
@@ -108,6 +141,7 @@ class KugouApi(
             .header("dfid", identity.dfid)
             .header("mid", identity.mid)
             .header("clienttime", merged["clienttime"].orEmpty())
+        account()?.cookie?.takeIf { it.isNotBlank() }?.let { builder.header("Cookie", it) }
         xRouter?.let { builder.header("x-router", it) }
         if (method == "GET") {
             builder.get()
@@ -145,18 +179,20 @@ class KugouApi(
     /** Step 1: ask for a QR key. The QR encodes the official H5 page the KuGou app scans. */
     suspend fun qrCreate(): KugouQrCode = withContext(Dispatchers.IO) {
         val identity = device()
-        val params = linkedMapOf(
-            "appid" to "1001",
-            "type" to "1",
-            "plat" to "4",
-            "qrcode_txt" to "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${KugouSignature.LITE_APPID}&",
-            "srcappid" to KugouSignature.SRC_APPID.toString(),
-        )
-        params["signature"] = KugouSignature.web(params)
+        val params = webParams().apply {
+            put("appid", "1001")
+            put("type", "1")
+            put("plat", "4")
+            put("qrcode_txt", "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${KugouSignature.LITE_APPID}&")
+            put("srcappid", KugouSignature.SRC_APPID.toString())
+            put("signature", KugouSignature.web(this))
+        }
         val url = (LOGIN_HOST + "/v2/qrcode").toHttpUrl().newBuilder().apply {
             params.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
-        val request = Request.Builder().url(url).header("User-Agent", UA).header("dfid", identity.dfid).get().build()
+        val request = Request.Builder().url(url)
+            .kugouHeaders(identity, params["clienttime"].orEmpty())
+            .get().build()
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw CloudApiException(response.code, "HTTP ${response.code}")
@@ -173,18 +209,20 @@ class KugouApi(
     /** Step 2: poll. 0 expired, 1 waiting, 2 scanned, 4 authorised (token present). */
     suspend fun qrCheck(key: String): KugouQrState = withContext(Dispatchers.IO) {
         val identity = device()
-        val params = linkedMapOf(
-            "plat" to "4",
-            "appid" to "1005",
-            "srcappid" to KugouSignature.SRC_APPID.toString(),
-            "qrcode" to key,
-            "dev" to identity.dev,
-        )
-        params["signature"] = KugouSignature.web(params)
+        val params = webParams().apply {
+            put("plat", "4")
+            put("appid", "1005")
+            put("srcappid", KugouSignature.SRC_APPID.toString())
+            put("qrcode", key)
+            put("dev", identity.dev)
+            put("signature", KugouSignature.web(this))
+        }
         val url = (LOGIN_HOST + "/v2/get_userinfo_qrcode").toHttpUrl().newBuilder().apply {
             params.forEach { (name, value) -> addQueryParameter(name, value) }
         }.build()
-        val request = Request.Builder().url(url).header("User-Agent", UA).header("dfid", identity.dfid).get().build()
+        val request = Request.Builder().url(url)
+            .kugouHeaders(identity, params["clienttime"].orEmpty())
+            .get().build()
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw CloudApiException(response.code, "HTTP ${response.code}")

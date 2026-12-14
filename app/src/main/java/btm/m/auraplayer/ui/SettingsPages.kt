@@ -870,14 +870,16 @@ fun CloudSettingsPage(
         }
     }
     var activeSourceSheet by remember { mutableStateOf<btm.m.auraplayer.data.InstalledWorkshopPlugin?>(null) }
+    val kugouLogins = rememberKugouLoginLaunchers(model)
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (selectedTab) {
             0 -> cloudGeneralItems(model, open)
             1 -> neteaseCloudItems(model, context, neteaseState, open, includeCachePreference = false)
             2 -> qqCloudItems(model, context, qqState, open)
+            3 -> kugouCloudItems(model, kugouLogins)
             else -> {
-                val plugin = enabledWorkshopSources.getOrNull(selectedTab - 3)
+                val plugin = enabledWorkshopSources.getOrNull(selectedTab - 4)
                 if (plugin != null) {
                     val src = plugin.manifest.sourcePayload
                     val isQishui = src?.protocol == btm.m.auraplayer.data.WorkshopSourceProtocol.QISHUI_BUILTIN
@@ -1020,14 +1022,6 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel, open: (String)
             }
         }
         Group(tr("cloud_general_display", "内容与显示")) {
-            Preference(
-                title = tr("kugou_concept", "酷狗概念版"),
-                summary = if (model.kugouAccount == null) {
-                    tr("kugou_not_logged_in", "未登录 · 扫码登录并自动领取每日 VIP")
-                } else {
-                    "${model.kugouAccount?.nickname} · 酷狗 ${model.kugouAccount?.userId}"
-                },
-            ) { open("kugou_settings") }
             val cloudSources = listOf("netease", "qq", "kugou", "all") + enabledWorkshopSources.map { "workshop:${it.manifest.id}" }
             val cloudSourceLabels = listOf(
                 tr("netease", "网易云音乐"),

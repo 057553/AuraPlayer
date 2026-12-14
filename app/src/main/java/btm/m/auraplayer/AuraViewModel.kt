@@ -646,9 +646,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     nickname = authorized.nickname.ifBlank { "酷狗 ${authorized.userId}" },
                     avatar = authorized.avatar,
                     token = authorized.token,
+                    cookie = authorized.cookie,
                 )
                 app.saveKugouAccount(provisional)
-                val account = runCatching { app.kugouClient.accountInfo() }.getOrDefault(provisional)
+                // A token minted by the website is exchanged for an app session here; when the site
+                // token is already app-compatible this simply returns null and we keep it as is.
+                runCatching { app.kugouClient.refreshSession() }.getOrNull()?.let { app.updateKugouAccount(it) }
+                val account = runCatching { app.kugouClient.accountInfo() }
+                    .getOrDefault(app.activeStoredKugouAccount() ?: provisional)
                 ensureActive()
                 if (generation != kugouGeneration) return@launch
                 app.saveKugouAccount(account)
