@@ -18,7 +18,7 @@ data class KugouAccount(
     val vipToken: String = "",
     val vipExpireAt: Long = 0L,
     /**
-     * Cookie jar captured by the official web login (`KuGoo=…`, `token=…`, `userid=…`). Sent with
+     * Cookie jar captured by the official web login (`KuGoo`, `token=…`, `userid=…`). Sent with
      * every request so a web-issued session is treated the same as an app-issued one.
      */
     val cookie: String = "",
@@ -134,4 +134,54 @@ object KugouSessionCodec {
                 vipToken = vipToken.ifBlank { it.vipToken },
             )
         })
+}
+
+/**
+ * Turns a copied KuGou session into something we can log in with, so nobody has to install the
+ * Concept Edition app or scan anything.
+ *
+ * Accepts the shapes you actually get from the site:
+ *  - the whole `document.cookie` string (`KuGoo; token=…; userid=…`)
+ *  - just the `KuGoo` value (`KugooID=…&t=…&a_id=…`)
+ *  - `token=…&userid=…`
+ *
+ * `KuGoo` is itself a nested query string, hence the second unpacking pass.
+ */
+object KugouCookieLogin {
+    data class Parsed(val token: String, val userId: Long, val nickname: String, val cookie: String)
+
+    private fun decode(value: String): String =
+        runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+
+    private fun unpack(target: MutableMap<String, String>, raw: String) {
+        raw.split(';', '&', '\n', ',').forEach { part ->
+            val key = part.substringBefore('=', "").trim()
+            val value = part.substringAfter('=', "").trim()
+            if (key.isNotEmpty() && value.isNotEmpty()) target.putIfAbsent(key, value)
+        }
+    }
+
+    fun parse(raw: String): Parsed? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        val pairs = LinkedHashMap<String, String>()
+        unpack(pairs, text)
+        listOf("KuGoo", "kugoo", "KUGOU").forEach { name ->
+            pairs[name]?.let { packed -> unpack(pairs, decode(packed)) }
+        }
+        val token = sequenceOf("token", "t", "Token")
+            .mapNotNull { pairs[it] }
+            .firstOrNull { it.length >= 16 }
+            ?: return null
+        val userId = sequenceOf("userid", "KugooID", "kugooID", "UserID", "userId", "user_id")
+            .mapNotNull { pairs[it]?.toLongOrNull() }
+            .firstOrNull { it > 0L }
+            ?: return null
+        val nickname = sequenceOf("UserName", "username", "nickname")
+            .mapNotNull { pairs[it] }
+            .firstOrNull()
+            ?.let(::decode)
+            .orEmpty()
+        return Parsed(token = token, userId = userId, nickname = nickname, cookie = text)
+    }
 }

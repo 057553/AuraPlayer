@@ -1,5 +1,9 @@
 package btm.m.auraplayer.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.CloudVipInfo
+import btm.m.auraplayer.feature.kugou.KugouCookieLogin
 import btm.m.auraplayer.feature.kugou.KugouDailyPolicy
 import btm.m.auraplayer.feature.kugou.KugouDailyRecord
 import btm.m.auraplayer.feature.kugou.KugouDailyStatus
@@ -31,6 +38,78 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** The two official login entries KuGou offers: the website (default) and the QR fallback. */
 class KugouLoginLaunchers(val web: () -> Unit, val qr: () -> Unit)
+
+/**
+ * Holds the "copy the cookie out of any browser" dialog.
+ *
+ * This is the no-app path: log in on kuGou's own site in any browser (or in the built-in page),
+ * copy `document.cookie` / the `KuGoo` fragment, paste it here. No KuGou client, no QR scan.
+ */
+class KugouPasteLoginState {
+    internal val visible: MutableState<Boolean> = mutableStateOf(false)
+    internal val text: MutableState<String> = mutableStateOf("")
+    fun open() {
+        visible.value = true
+    }
+}
+
+@Composable
+fun rememberKugouPasteLoginState(): KugouPasteLoginState = remember { KugouPasteLoginState() }
+
+@Composable
+fun KugouPasteLoginSheet(model: AuraViewModel, state: KugouPasteLoginState) {
+    val context = LocalContext.current
+    AuraInputSheet(
+        show = state.visible.value,
+        title = tr("kugou_paste_login", "粘贴 Cookie 登录"),
+        summary = tr(
+            "kugou_paste_summary",
+            "任意浏览器登录酷狗后，复制整段 Cookie（或 KuGoo 那一段）粘到这里，不用装酷狗 App，也不用扫码",
+        ),
+        onDismissRequest = { state.visible.value = false },
+        onConfirm = {
+            val parsed = KugouCookieLogin.parse(state.text.value)
+            if (parsed == null) {
+                Toast.makeText(
+                    context,
+                    tr("kugou_paste_invalid", "没识别到 token / userid，请复制完整的 Cookie 再试"),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                state.visible.value = false
+                state.text.value = ""
+                model.completeKugouLogin(
+                    KugouQrState.Authorized(
+                        token = parsed.token,
+                        userId = parsed.userId,
+                        nickname = parsed.nickname,
+                        avatar = "",
+                        cookie = parsed.cookie,
+                    ),
+                )
+            }
+        },
+        confirmEnabled = state.text.value.isNotBlank(),
+        confirmLabel = tr("login", "登录"),
+    ) {
+        MochiFormField(
+            state.text.value,
+            { state.text.value = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = tr("kugou_cookie", "Cookie"),
+            maxLines = 6,
+        )
+    }
+}
+
+private fun openKugouSite(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.kugou.com/"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
 
 @Composable
 fun rememberKugouLoginLaunchers(model: AuraViewModel): KugouLoginLaunchers {
@@ -79,16 +158,29 @@ fun KugouSettingsPage(
     padding: PaddingValues,
     @Suppress("UNUSED_PARAMETER") open: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val logins = rememberKugouLoginLaunchers(model)
+    val paste = rememberKugouPasteLoginState()
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        kugouCloudItems(model, logins)
+        kugouCloudItems(
+            model = model,
+            logins = logins,
+            onOpenBrowser = { openKugouSite(context) },
+            onPasteCookie = paste::open,
+        )
     }
+    KugouPasteLoginSheet(model, paste)
     LaunchedEffect(model.kugouAccount?.userId) {
         if (model.kugouAccount != null && model.kugouDaily == null) model.refreshKugouDaily(manual = false)
     }
 }
 
-fun LazyListScope.kugouCloudItems(model: AuraViewModel, logins: KugouLoginLaunchers) {
+fun LazyListScope.kugouCloudItems(
+    model: AuraViewModel,
+    logins: KugouLoginLaunchers,
+    onOpenBrowser: () -> Unit,
+    onPasteCookie: () -> Unit,
+) {
     item(key = "kugou_account") {
         val account = model.kugouAccount
         SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
@@ -97,12 +189,20 @@ fun LazyListScope.kugouCloudItems(model: AuraViewModel, logins: KugouLoginLaunch
                     title = tr("kugou_login", "酷狗音乐概念版登录"),
                     summary = tr(
                         "kugou_login_summary",
-                        "打开酷狗官网直接登录（手机号验证码即可），不需要扫码",
+                        "在下面打开的酷狗官网页面用手机号验证码登录，不需要扫码，也不用装酷狗 App",
                     ),
                 ) { logins.web() }
                 Preference(
+                    title = tr("kugou_open_browser", "在浏览器打开酷狗官网"),
+                    summary = tr("kugou_open_browser_summary", "登录后回来点「粘贴 Cookie 登录」即可，不用装 App"),
+                ) { onOpenBrowser() }
+                Preference(
+                    title = tr("kugou_paste_login", "粘贴 Cookie 登录"),
+                    summary = tr("kugou_paste_login_summary", "把浏览器里酷狗的整段 Cookie 粘进来，直接换成本 App 的登录态"),
+                ) { onPasteCookie() }
+                Preference(
                     title = tr("kugou_login_qr", "扫码登录（备用）"),
-                    summary = tr("kugou_login_qr_summary", "用酷狗概念版 App 扫描二维码确认"),
+                    summary = tr("kugou_login_qr_summary", "只想用酷狗 App 扫码确认时使用"),
                 ) { logins.qr() }
             } else {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {

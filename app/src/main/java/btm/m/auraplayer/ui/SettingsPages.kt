@@ -871,13 +871,28 @@ fun CloudSettingsPage(
     }
     var activeSourceSheet by remember { mutableStateOf<btm.m.auraplayer.data.InstalledWorkshopPlugin?>(null) }
     val kugouLogins = rememberKugouLoginLaunchers(model)
+    val kugouPaste = rememberKugouPasteLoginState()
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (selectedTab) {
             0 -> cloudGeneralItems(model, open)
             1 -> neteaseCloudItems(model, context, neteaseState, open, includeCachePreference = false)
             2 -> qqCloudItems(model, context, qqState, open)
-            3 -> kugouCloudItems(model, kugouLogins)
+            3 -> kugouCloudItems(
+                model = model,
+                logins = kugouLogins,
+                onOpenBrowser = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://www.kugou.com/"),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+                onPasteCookie = kugouPaste::open,
+            )
             else -> {
                 val plugin = enabledWorkshopSources.getOrNull(selectedTab - 4)
                 if (plugin != null) {
@@ -1009,6 +1024,7 @@ fun CloudSettingsPage(
             )
         }
     }
+    KugouPasteLoginSheet(model, kugouPaste)
 }
 
 private fun LazyListScope.cloudGeneralItems(model: AuraViewModel, open: (String) -> Unit) {
