@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  * official H5 login URL as a QR code, and polls until the user confirms in the KuGou app. The
  * authorised token is returned through the activity result, exactly like the NetEase/QQ web login.
  */
-class KugouLoginActivity : Activity() {
+class KugouLoginActivity : androidx.activity.ComponentActivity() {
 
     companion object {
         const val EXTRA_TOKEN = "kugou_token"
@@ -62,7 +62,7 @@ class KugouLoginActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        startPolling()
+        if (pollJob?.isActive != true) requestKey()
     }
 
     override fun onStop() {

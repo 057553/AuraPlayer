@@ -927,14 +927,14 @@ class PlaybackService : MediaSessionService() {
                             LocalAudioArtwork.parse(uri.toString())?.albumArtUri
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let(Uri::parse)
-                        } else if (host == "qqmusic") {
+                        } else {
                             uri
                         }
                         if (fallbackUri != null) {
                             runCatching { fallback.loadBitmap(fallbackUri).get() }
                                 .onSuccess(future::set)
                                 .onFailure(future::setException)
-                        } else if (host == "qqmusic") {
+                        } else {
                             future.setException(java.io.IOException("ARTWORK_UNAVAILABLE"))
                         }
                     }

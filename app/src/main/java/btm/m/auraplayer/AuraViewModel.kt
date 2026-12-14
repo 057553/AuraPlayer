@@ -837,13 +837,32 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun changeKugouQuality(value: btm.m.auraplayer.playback.StreamQuality) {
         if (playbackPreferences.kugouQuality == value) return
         playbackPreferences.kugouQuality = value
-        if (current?.provider == PROVIDER_KUGOU) {
-            player.stop()
+        val player = controller ?: return
+        if (player.mediaItemCount == 0) return
+        val index = player.currentMediaItemIndex
+        val currentSong = player.currentMediaItem?.let(::songFor)
+        if (currentSong?.provider == PROVIDER_KUGOU) {
+            currentSong.let { active ->
+                val hash = active.uri.substringAfter("aura://kugou/", "").substringBefore('?')
+                btm.m.auraplayer.playback.PlaybackStreams.kugouRecords.remove(hash)
+            }
+            streamInfo = null
+            val pos = player.currentPosition
+            val resume = player.playWhenReady
+            val items = (0 until player.mediaItemCount).map { i -> mediaItem(songFor(player.getMediaItemAt(i))) }
+            player.setMediaItems(items, index.coerceIn(items.indices), pos)
             player.prepare()
-            player.seekTo(currentIndex, positionNow)
-            if (playingNow) player.play()
+            player.playWhenReady = resume
+        } else {
+            for (i in 0 until player.mediaItemCount) {
+                val itemSong = songFor(player.getMediaItemAt(i))
+                if (itemSong.provider == PROVIDER_KUGOU) {
+                    player.replaceMediaItem(i, mediaItem(itemSong, qualityOverride = value))
+                }
+            }
         }
     }
+
     private fun syncSavedQqAccounts() { savedQqAccounts = app.savedQqAccounts() }
 
     private fun qqApiSnapshot(): QqMusicApi {

@@ -23,7 +23,6 @@ import btm.m.auraplayer.feature.kugou.KugouDailyRecord
 import btm.m.auraplayer.feature.kugou.KugouDailyStatus
 import btm.m.auraplayer.playback.StreamQuality
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -71,7 +70,7 @@ fun KugouSettingsPage(
                             Text(vipSummary(model.kugouVipInfo), style = MiuixTheme.textStyles.body2)
                         }
                     }
-                    ArrowPreference(
+                    Preference(
                         title = tr("switch_user", "切换账号"),
                         summary = if (model.savedKugouAccounts.size > 1) {
                             tr("kugou_saved_accounts", "已保存 %d 个账号").format(model.savedKugouAccounts.size)
