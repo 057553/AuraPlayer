@@ -45,7 +45,7 @@ import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.Text as MochiText
 
 /** The two official login entries KuGou offers: the website (default) and the QR fallback. */
-class KugouLoginLaunchers(val web: () -> Unit, val qr: () -> Unit)
+class KugouLoginLaunchers(val web: () -> Unit, val qr: () -> Unit, val qq: () -> Unit)
 
 /**
  * Holds the "copy the cookie out of any browser" dialog.
@@ -128,10 +128,14 @@ fun rememberKugouLoginLaunchers(model: AuraViewModel): KugouLoginLaunchers {
     val qrLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         handleKugouLoginResult(model, result)
     }
-    return remember(model, context, webLauncher, qrLauncher) {
+    val qqLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        handleKugouLoginResult(model, result)
+    }
+    return remember(model, context, webLauncher, qrLauncher, qqLauncher) {
         KugouLoginLaunchers(
             web = { webLauncher.launch(KugouWebLoginActivity.createIntent(context)) },
             qr = { qrLauncher.launch(KugouLoginActivity.createIntent(context)) },
+            qq = { qqLauncher.launch(KugouQqLoginActivity.createIntent(context)) },
         )
     }
 }
@@ -198,10 +202,17 @@ fun LazyListScope.kugouCloudItems(
         SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
             if (account == null) {
                 Preference(
-                    title = tr("kugou_sms_login", "手机号验证码登录（推荐）"),
+                    title = tr("kugou_qq_login", "QQ 扫码登录（推荐）"),
+                    summary = tr(
+                        "kugou_qq_row",
+                        "用 QQ/TIM 扫一扫换酷狗 App 令牌，每日 VIP 领取只认这种令牌；不用装酷狗",
+                    ),
+                ) { logins.qq() }
+                Preference(
+                    title = tr("kugou_sms_login", "手机号验证码登录"),
                     summary = tr(
                         "kugou_sms_row",
-                        "拿酷狗 App 自己的令牌，每日 VIP 领取只认这个；网页/粘贴的令牌会被拒 51002",
+                        "酷狗短信接口现在要求先过滑动验证（20028），可能发不出码；不行就用 QQ 扫码",
                     ),
                 ) { onSmsLogin() }
                 Preference(
@@ -242,8 +253,12 @@ fun LazyListScope.kugouCloudItems(
                     if (next != null) model.switchKugouAccount(next.userId)
                 }
                 Preference(
-                    title = tr("kugou_sms_login", "手机号验证码登录（推荐）"),
-                    summary = tr("kugou_sms_row_switch", "换成 App 令牌后每日 VIP 领取才可用"),
+                    title = tr("kugou_qq_login", "QQ 扫码登录（推荐）"),
+                    summary = tr("kugou_qq_row_switch", "换成 App 令牌后每日 VIP 领取才可用"),
+                ) { logins.qq() }
+                Preference(
+                    title = tr("kugou_sms_login", "手机号验证码登录"),
+                    summary = tr("kugou_sms_row_switch", "酷狗短信接口需要先过滑动验证，通常发不出码"),
                 ) { onSmsLogin() }
                 Preference(
                     title = tr("kugou_relogin", "重新登录（官网页面）"),

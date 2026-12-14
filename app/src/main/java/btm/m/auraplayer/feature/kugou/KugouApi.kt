@@ -1,5 +1,6 @@
 package btm.m.auraplayer.feature.kugou
 
+import android.net.Uri
 import btm.m.auraplayer.data.CloudApiException
 import btm.m.auraplayer.data.CloudHttpClient
 import btm.m.auraplayer.data.CloudPlaylist
@@ -18,6 +19,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
 /** One page of anything KuGou paginates. */
@@ -63,6 +65,12 @@ class KugouApi(
         const val LOGIN_TOKEN_HOST = "https://login.user.kugou.com"
         const val LYRICS_HOST = "https://lyrics.kugou.com"
         private const val UA = "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi"
+        /** QQ open-platform client that the Concept Edition app is registered as. */
+        const val QQ_LITE_APPID = "101706348"
+        private const val QQ_APK_SIG_MD5 = "fe4a24d80fcf253a00676a808f62c2c6"
+        private const val QQ_UA =
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131 Mobile Safari/537.36"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private val FORM_TYPE = "application/x-www-form-urlencoded".toMediaType()
         private val resolved = ConcurrentHashMap<String, Pair<String, Long>>()
@@ -126,9 +134,14 @@ class KugouApi(
         form: Boolean = false,
         headers: Map<String, String> = emptyMap(),
         userAgent: String? = null,
+        /** Login endpoints must not carry a stale session token: KuGou answers 20017 if they do. */
+        includeIdentity: Boolean = true,
     ): KugouReply = withContext(Dispatchers.IO) {
         val identity = device()
-        val merged = baseParams()
+        val merged = if (includeIdentity) baseParams() else baseParams().apply {
+            remove("token")
+            remove("userid")
+        }
         merged["appid"] = appid.toString()
         merged["clientver"] = clientver
         merged.putAll(params)
@@ -172,6 +185,7 @@ class KugouApi(
                 val message = raw.ifBlank {
                     when (code) {
                         51002 -> "KUGOU_API_51002（令牌被奖励接口拒绝）"
+                        20028 -> "KUGOU_API_20028（酷狗要求先通过滑动验证，短信/接口被风控拦截）"
                         20018 -> "KUGOU_API_20018（请求被拒，换个号码或稍后再试）"
                         else -> "KUGOU_API_$code"
                     }
@@ -262,6 +276,264 @@ class KugouApi(
         }
     }
 
+    // ---------------------------------------------------------------- QQ login (app token)
+
+    /** One pending QQ QR session. KuGou's third-party login trades the QQ ticket for an app token. */
+    data class KugouQqLogin(
+        val imageBase64: String,
+        val cookie: String,
+        val qrsig: String,
+        val ptqrtoken: String,
+        val ptLoginSig: String,
+        val ptOpenloginData: String,
+        val xloginUrl: String,
+    )
+
+    private fun qqCookieString(jar: Map<String, String>): String =
+        jar.entries.joinToString("; ") { (key, value) -> "$key=$value" }
+
+    private fun qqMerge(into: MutableMap<String, String>, from: Map<String, String>) {
+        from.forEach { (key, value) -> into[key] = value }
+    }
+
+    private fun qqHeaders(response: okhttp3.Response): Map<String, String> {
+        val jar = LinkedHashMap<String, String>()
+        response.headers("Set-Cookie").forEach { header ->
+            val pair = header.substringBefore(';')
+            val name = pair.substringBefore('=', "").trim()
+            val value = pair.substringAfter('=', "").trim()
+            if (name.isNotEmpty() && value.isNotEmpty()) jar[name] = value
+        }
+        return jar
+    }
+
+    private fun qqRequest(url: String, cookie: String?, referer: String?, follow: Boolean = true): Triple<ByteArray, Map<String, String>, String> {
+        val http = if (follow) client else client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+        val builder = Request.Builder().url(url).header("User-Agent", QQ_UA)
+        cookie?.takeIf { it.isNotBlank() }?.let { builder.header("Cookie", it) }
+        referer?.let { builder.header("Referer", it) }
+        http.newCall(builder.get().build()).execute().use { response ->
+            val bytes = response.body?.bytes() ?: ByteArray(0)
+            return Triple(bytes, qqHeaders(response), response.header("Location").orEmpty())
+        }
+    }
+
+    /** QQ's login pages embed the next hop with `\xNN` escapes. */
+    private fun unescapeJsHex(value: String): String {
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            if (value[i] == '\\' && i + 3 < value.length && value[i + 1] == 'x') {
+                val code = value.substring(i + 2, i + 4).toIntOrNull(16)
+                if (code != null) {
+                    out.append(code.toChar())
+                    i += 4
+                    continue
+                }
+            }
+            out.append(value[i])
+            i++
+        }
+        return out.toString()
+    }
+
+    private fun hash33(text: String): String {
+        var value = 0L
+        for (char in text) value = (value + ((value shl 5) + char.code)) and 0xFFFFFFFFL
+        return (value and 0x7FFFFFFF).toString()
+    }
+
+    suspend fun qqQrCreate(): KugouQqLogin = withContext(Dispatchers.IO) {
+        val seconds = System.currentTimeMillis() / 1000
+        val sign = KugouCrypto.md5Hex("${QQ_APK_SIG_MD5}_$seconds")
+        val authorize = "https://openmobile.qq.com/oauth2.0/m_authorize".toHttpUrl().newBuilder()
+            .addQueryParameter("cancel_display", "1")
+            .addQueryParameter("sdkp", "a")
+            .addQueryParameter("display", "mobile")
+            .addQueryParameter("format", "json")
+            .addQueryParameter("sign", sign)
+            .addQueryParameter("sdkv", "3.5.11.lite")
+            .addQueryParameter("response_type", "token")
+            .addQueryParameter("status_os", "11")
+            .addQueryParameter("client_id", QQ_LITE_APPID)
+            .addQueryParameter("switch", "1")
+            .addQueryParameter("status_version", "30")
+            .addQueryParameter("show_download_ui", "true")
+            .addQueryParameter("pf", "openmobile_android")
+            .addQueryParameter("scope", "all")
+            .addQueryParameter("compat_v", "1")
+            .addQueryParameter("status_machine", "MEIZU+18+Pro")
+            .addQueryParameter("style", "qr")
+            .addQueryParameter("time", seconds.toString())
+            .addQueryParameter("redirect_uri", "auth://tauth.qq.com/")
+            .build()
+        val (page, _, _) = qqRequest(authorize.toString(), null, "https://xui.ptlogin2.qq.com/")
+        val html = String(page, Charsets.UTF_8)
+        val src = Regex("src = \"([^\"]+)\"").find(html)?.groupValues?.getOrNull(1)
+            ?: throw CloudApiException(0, "QQ_AUTHORIZE_FAILED")
+        val xlogin = unescapeJsHex(src)
+        val jar = LinkedHashMap<String, String>()
+        val (_, stepCookies, _) = qqRequest(xlogin, null, "https://xui.ptlogin2.qq.com/")
+        qqMerge(jar, stepCookies)
+        val ptLoginSig = jar["pt_login_sig"].orEmpty()
+        val ptOpenloginData = Uri.encode(xlogin.substringAfter('?', ""))
+        val imageUrl = "https://xui.ptlogin2.qq.com/ssl/ptqrshow".toHttpUrl().newBuilder()
+            .addQueryParameter("s", "8")
+            .addQueryParameter("e", "0")
+            .addQueryParameter("appid", "716027609")
+            .addQueryParameter("type", "0")
+            .addQueryParameter("t", Math.random().toString())
+            .addQueryParameter("daid", "381")
+            .addQueryParameter("pt_3rd_aid", QQ_LITE_APPID)
+            .build()
+        val (image, imageCookies, _) = qqRequest(imageUrl.toString(), qqCookieString(jar), xlogin)
+        qqMerge(jar, imageCookies)
+        val qrsig = jar["qrsig"].orEmpty()
+        if (qrsig.isBlank()) throw CloudApiException(0, "QQ_QRSIG_MISSING")
+        KugouQqLogin(
+            imageBase64 = Base64.getEncoder().encodeToString(image),
+            cookie = qqCookieString(jar),
+            qrsig = qrsig,
+            ptqrtoken = hash33(qrsig),
+            ptLoginSig = ptLoginSig,
+            ptOpenloginData = ptOpenloginData,
+            xloginUrl = xlogin,
+        )
+    }
+
+    suspend fun qqQrCheck(login: KugouQqLogin): KugouQrState = withContext(Dispatchers.IO) {
+        val pollUrl = "https://xui.ptlogin2.qq.com/ssl/ptqrlogin".toHttpUrl().newBuilder()
+            .addQueryParameter("u1", "http://connect.qq.com")
+            .addQueryParameter("from_ui", "1")
+            .addQueryParameter("type", "1")
+            .addQueryParameter("ptlang", "2052")
+            .addQueryParameter("ptqrtoken", login.ptqrtoken)
+            .addQueryParameter("daid", "381")
+            .addQueryParameter("aid", "716027609")
+            .addQueryParameter("pt_3rd_aid", QQ_LITE_APPID)
+            .addQueryParameter("pt_openlogin_data", login.ptOpenloginData)
+            .addQueryParameter("device", "2")
+            .addQueryParameter("ptopt", "1")
+            .addQueryParameter("pt_uistyle", "35")
+            .addQueryParameter("jsver", "v1.36.0")
+            .addQueryParameter("login_sig", login.ptLoginSig)
+            .addQueryParameter("r", Math.random().toString())
+            .build()
+        var cookie = login.cookie
+        if (!cookie.contains("qrsig=")) cookie = "$cookie; qrsig=${login.qrsig}"
+        val (bytes, pollCookies, _) = qqRequest(pollUrl.toString(), cookie, login.xloginUrl)
+        qqMerge(LinkedHashMap<String, String>().also { map ->
+            cookie.split(';').forEach { part ->
+                val name = part.substringBefore('=', "").trim()
+                val value = part.substringAfter('=', "").trim()
+                if (name.isNotEmpty() && value.isNotEmpty()) map[name] = value
+            }
+        }, pollCookies)
+        cookie = cookieCookieString(cookie, pollCookies)
+        val body = String(bytes, Charsets.UTF_8)
+        val parts = Regex("ptuiCB\\((.+)\\)").find(body)?.groupValues?.getOrNull(1)
+            ?.let { inner -> Regex("'([^']*)'").findAll(inner).map { it.groupValues[1] }.toList() }
+            ?: throw CloudApiException(0, "QQ_POLL_UNREADABLE")
+        when (parts.getOrNull(0)) {
+            "66" -> return@withContext KugouQrState.Waiting
+            "65" -> return@withContext KugouQrState.Expired
+            "0" -> Unit
+            else -> return@withContext KugouQrState.Waiting
+        }
+        var openid = Regex("openid=([^&#]+)").find(parts.getOrNull(2).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
+        var accessToken = Regex("access_token=([^&#]+)").find(parts.getOrNull(2).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
+        var next = parts.getOrNull(2).orEmpty().let { if (it.startsWith("http")) it else "https://$it" }
+        var hops = 0
+        while ((openid.isBlank() || accessToken.isBlank()) && hops < 6) {
+            val (hopBytes, hopCookies, location) = qqRequest(next, cookie, login.xloginUrl, follow = false)
+            cookie = cookieCookieString(cookie, hopCookies)
+            openid = Regex("openid=([^&#]+)").find(next)?.groupValues?.getOrNull(1) ?: openid
+            accessToken = Regex("access_token=([^&#]+)").find(next)?.groupValues?.getOrNull(1) ?: accessToken
+            if (openid.isNotBlank() && accessToken.isNotBlank()) break
+            if (location.isBlank()) {
+                val text = String(hopBytes, Charsets.UTF_8)
+                openid = Regex("openid[\"']?[:=][\"']?([^&\"'\\s]+)").find(text)?.groupValues?.getOrNull(1) ?: openid
+                accessToken = Regex("access_token[\"']?[:=][\"']?([^&\"'\\s]+)").find(text)?.groupValues?.getOrNull(1) ?: accessToken
+                break
+            }
+            next = if (location.startsWith("http")) location else next.substringBefore('/', "https://xui.ptlogin2.qq.com") + location
+            hops++
+        }
+        if (openid.isBlank() || accessToken.isBlank()) throw CloudApiException(0, "QQ_TICKET_MISSING")
+        val now = System.currentTimeMillis()
+        val tempKey = buildString(16) {
+            val random = java.security.SecureRandom()
+            repeat(16) { append("0123456789abcdef"[random.nextInt(16)]) }
+        }
+        val key = KugouCrypto.md5Hex(tempKey).take(32)
+        val iv = key.takeLast(16)
+        val encryptedToken = KugouCrypto.aesCbcEncryptHex(
+            JSONObject().put("access_token", accessToken).toString(),
+            key,
+            iv,
+        )
+        val identity = device()
+        val t2 = KugouCrypto.aesCbcEncryptHex(
+            listOf(identity.guid, "0f607264fc6318a92b9e13c65db7cd3c", identity.mac, identity.dev, now).joinToString("|"),
+            KugouCrypto.LOGIN_T2_KEY,
+            KugouCrypto.LOGIN_T2_IV,
+        )
+        val t1 = KugouCrypto.aesCbcEncryptHex("|$now", KugouCrypto.LOGIN_T1_KEY, KugouCrypto.LOGIN_T1_IV)
+        val body = JSONObject()
+            .put("dev", identity.dev)
+            .put("force_login", 1)
+            .put("partnerid", 1)
+            .put("clienttime_ms", now)
+            .put("t1", t1)
+            .put("t2", t2)
+            .put("t3", KugouCrypto.LOGIN_T3)
+            .put("third_appid", QQ_LITE_APPID)
+            .put("openid", openid)
+            .put("params", encryptedToken)
+            .put(
+                "pk",
+                KugouCrypto.rsaRawEncryptHex(
+                    KugouCrypto.LITE_RSA_PUBLIC_KEY,
+                    JSONObject().put("clienttime_ms", now).put("key", tempKey).toString(),
+                ).uppercase(),
+            )
+        val reply = request(
+            path = "/v6/login_by_openplat",
+            method = "POST",
+            body = body,
+            headers = mapOf("x-router" to "login.user.kugou.com"),
+            includeIdentity = false,
+        )
+        val data = reply.json.optJSONObject("data") ?: throw CloudApiException(0, "QQ_LOGIN_NO_DATA")
+        var token = data.optString("token").orEmpty()
+        var userId = data.optLong("userid", 0L)
+        data.optString("secu_params").takeIf { it.isNotBlank() }?.let { secured ->
+            KugouCrypto.aesCbcDecryptHexToObject(secured, key, iv)?.let { decoded ->
+                if (token.isBlank()) token = decoded.optString("token").orEmpty()
+                if (userId <= 0L) userId = decoded.optLong("userid", 0L)
+            }
+        }
+        if (token.isBlank() || userId <= 0L) throw CloudApiException(0, "QQ_LOGIN_INCOMPLETE")
+        KugouQrState.Authorized(
+            token = token,
+            userId = userId,
+            nickname = KugouJson.name(data, "nickname", "username"),
+            avatar = KugouJson.cover(KugouJson.str(data, "pic")),
+            cookie = cookie,
+        )
+    }
+
+    private fun cookieCookieString(base: String, extra: Map<String, String>): String {
+        val merged = LinkedHashMap<String, String>()
+        base.split(';').forEach { part ->
+            val name = part.substringBefore('=', "").trim()
+            val value = part.substringAfter('=', "").trim()
+            if (name.isNotEmpty() && value.isNotEmpty()) merged[name] = value
+        }
+        qqMerge(merged, extra)
+        return qqCookieString(merged)
+    }
+
     // ---------------------------------------------------------------- app login (SMS)
 
     /**
@@ -277,6 +549,7 @@ class KugouApi(
             baseUrl = "http://login.user.kugou.com",
             method = "POST",
             body = JSONObject().put("businessid", 5).put("mobile", mobile).put("plat", 3),
+            includeIdentity = false,
         )
         Unit
     }
@@ -334,6 +607,7 @@ class KugouApi(
             body = body,
             headers = mapOf("support-calm" to "1"),
             userAgent = "Android16-1070-11440-130-0-LOGIN-wifi",
+            includeIdentity = false,
         )
         val data = reply.json.optJSONObject("data") ?: throw CloudApiException(0, "LOGIN_NO_DATA")
         var token = data.optString("token").orEmpty()
