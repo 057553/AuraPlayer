@@ -9,7 +9,7 @@ name: Aura Player - Android Release
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -34,7 +34,7 @@ jobs:
       - name: Set up Android SDK 37.2
         uses: android-actions/setup-android@v3
         with:
-          cmdline-tools-version: '16111833' # Command-line Tools 23.0 supports SDK 37 metadata.
+          cmdline-tools-version: '16111833'
           packages: 'platform-tools platforms;android-37.2'
 
       - name: Grant execute permission for gradlew
@@ -86,3 +86,12 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish APK to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kugou-${{ github.run_number }}
+          name: "AuraPlayer KuGou build ${{ github.run_number }}"
+          body: "Automated signed build of the KuGou Concept Edition branch."
+          files: app/build/outputs/apk/release/*.apk
+          fail_on_unmatched_files: true

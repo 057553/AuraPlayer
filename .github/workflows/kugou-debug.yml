@@ -2,9 +2,6 @@ name: Aura Player - Debug (KuGou branch)
 
 'on':
   workflow_dispatch:
-  push:
-    branches:
-      - feature/kugou-concept
 
 permissions:
   contents: read
