@@ -472,7 +472,7 @@ fun KugouSmsLoginSheet(model: AuraViewModel, state: KugouSmsLoginState) {
             Text(
                 text = state.message.value,
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
         Text(
@@ -481,7 +481,7 @@ fun KugouSmsLoginSheet(model: AuraViewModel, state: KugouSmsLoginState) {
                 "验证码只用于这一次换取令牌，App 不保存密码；接口是酷狗官方 login.user.kugou.com",
             ),
             style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariant,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
 }

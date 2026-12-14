@@ -163,7 +163,10 @@ class KugouApi(
             val errorCode = json.optInt("error_code", 0)
             if (status == 0 || errorCode != 0) {
                 val code = if (errorCode != 0) errorCode else status
-                val message = json.optString("error", json.optString("msg", "KUGOU_API_$code"))
+                val message = json.optString(
+                    "error",
+                    json.optString("msg", json.optString("error_msg", "KUGOU_API_$code")),
+                )
                 throw CloudApiException(if (isSessionExpired(code, message)) 301 else code, message)
             }
             KugouReply(json, risk)
@@ -908,7 +911,15 @@ class KugouApi(
     }
 
     private fun Throwable.toDailyResult(): KugouDailyApiResult = when (this) {
-        is CloudApiException -> KugouDailyApiResult(false, message.orEmpty(), sessionExpired = status == 301)
+        is CloudApiException -> KugouDailyApiResult(
+            false,
+            if (rejectedToken) "令牌不被奖励接口接受（51002）：请用「手机号验证码登录」换成 App 令牌" else message.orEmpty(),
+            sessionExpired = status == 301,
+        )
         else -> KugouDailyApiResult(false, message.orEmpty())
     }
+
+    /** 51002 means the caller authenticated with a token the reward endpoints do not accept. */
+    private val Throwable.rejectedToken: Boolean
+        get() = message?.contains("51002") == true
 }
