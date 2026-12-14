@@ -199,6 +199,24 @@ internal fun ProvideAuraCouiTheme(monet: Boolean, content: @Composable () -> Uni
 @Composable
 private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val context = LocalContext.current
+    val kugouLoginLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val token = result.data?.getStringExtra(KugouLoginActivity.EXTRA_TOKEN).orEmpty()
+            val userId = result.data?.getLongExtra(KugouLoginActivity.EXTRA_USER_ID, 0L) ?: 0L
+            if (token.isNotBlank() && userId > 0L) {
+                model.completeKugouLogin(
+                    btm.m.auraplayer.feature.kugou.KugouQrState.Authorized(
+                        token = token,
+                        userId = userId,
+                        nickname = result.data?.getStringExtra(KugouLoginActivity.EXTRA_NICKNAME).orEmpty(),
+                        avatar = result.data?.getStringExtra(KugouLoginActivity.EXTRA_AVATAR).orEmpty(),
+                    ),
+                )
+            }
+        }
+    }
     val settings = model.settings.value
     val miniBlurRadius = playerMiniBlurRadius(settings.navigation,
         rememberModuleNavigationMaterial(settings.navigation).blur)
@@ -788,6 +806,9 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                         homeContent == "qq" -> QqHomePage(model, homeContentPadding, { open("qq_login") }, immersiveTop) {
                                             open("qq_charts")
                                         }
+                                        homeContent == "kugou" -> KugouHomePage(model, homeContentPadding, {
+                                            kugouLoginLauncher.launch(KugouLoginActivity.createIntent(context))
+                                        }, immersiveTop)
                                         workshopHomePlugin != null -> WorkshopSourceHomePage(
                                             model = model,
                                             plugin = workshopHomePlugin,
@@ -815,6 +836,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     openQqCharts = { open("qq_charts") },
                                     openLyricBookmarks = { open("lyric_bookmarks") },
                                     openWorkshopSource = { open("workshop_source:$it") },
+                                    loginKugou = { kugouLoginLauncher.launch(KugouLoginActivity.createIntent(context)) },
+                                    openKugouSettings = { open("kugou_settings") },
                                 )
                                 2 -> SongsPage(
                                     model = model,
@@ -1738,6 +1761,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                 }
                 CloudSettingsPage(model, contentPadding, cloudTab, open)
             }
+            "kugou_settings" -> KugouSettingsPage(model, contentPadding, open)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "search_settings" -> SearchSettingsPage(model, contentPadding)
             "home_sidebar_settings" -> HomeSidebarSettingsPage(model, contentPadding)

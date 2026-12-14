@@ -51,6 +51,10 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         acceptMediaIntent(intent)
     }
+    override fun onStart() {
+        super.onStart()
+        model.onAppForeground()
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("mediaPlayerRequest", mediaPlayerRequest)
         outState.putInt("floatingLyricsSettingsRequest", floatingLyricsSettingsRequest)

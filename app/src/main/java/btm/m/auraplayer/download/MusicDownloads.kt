@@ -29,8 +29,12 @@ object MusicDownloads {
     private fun prefs(context: Context) = context.getSharedPreferences("aura.downloads", Context.MODE_PRIVATE)
     internal fun completedPreferences(context: Context) = context.getSharedPreferences("aura.downloaded", Context.MODE_PRIVATE)
 
+    /** KuGou ids are album_audio_ids and can collide with NetEase song ids, so they get their own prefix. */
+    private fun downloadKey(song: Song, quality: String) =
+        "${if (song.provider == "kugou") "kugou:" else ""}${song.id}:$quality"
+
     fun isDownloaded(context: Context, song: Song, quality: btm.m.auraplayer.playback.StreamQuality): Boolean =
-        completedPreferences(context).contains("${song.id}:${quality.level}")
+        completedPreferences(context).contains(downloadKey(song, quality.level))
 
     fun downloadedSongs(context: Context): List<Song> = completedPreferences(context).all.values.mapNotNull { value ->
         runCatching {
@@ -69,7 +73,11 @@ object MusicDownloads {
         val manager = context.getSystemService(DownloadManager::class.java)
         val request = DownloadManager.Request(Uri.parse(source.url))
             .setTitle(song.title).setDescription(song.artist)
-            .addRequestHeader("Referer", "https://music.163.com/")
+            .addRequestHeader("Referer", when (song.provider) {
+                "qq" -> "https://y.qq.com/"
+                "kugou" -> "https://www.kugou.com/"
+                else -> "https://music.163.com/"
+            })
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
         val id = manager.enqueue(request)

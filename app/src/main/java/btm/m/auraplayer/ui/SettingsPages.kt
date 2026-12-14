@@ -873,7 +873,7 @@ fun CloudSettingsPage(
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (selectedTab) {
-            0 -> cloudGeneralItems(model)
+            0 -> cloudGeneralItems(model, open)
             1 -> neteaseCloudItems(model, context, neteaseState, open, includeCachePreference = false)
             2 -> qqCloudItems(model, context, qqState, open)
             else -> {
@@ -1009,7 +1009,7 @@ fun CloudSettingsPage(
     }
 }
 
-private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
+private fun LazyListScope.cloudGeneralItems(model: AuraViewModel, open: (String) -> Unit) {
     item(key = "cloud_general_display") {
         val value = model.settings.value
         val wsState by model.app.workshop.state.collectAsState()
@@ -1020,10 +1020,19 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
             }
         }
         Group(tr("cloud_general_display", "内容与显示")) {
-            val cloudSources = listOf("netease", "qq", "all") + enabledWorkshopSources.map { "workshop:${it.manifest.id}" }
+            Preference(
+                title = tr("kugou_concept", "酷狗概念版"),
+                summary = if (model.kugouAccount == null) {
+                    tr("kugou_not_logged_in", "未登录 · 扫码登录并自动领取每日 VIP")
+                } else {
+                    "${model.kugouAccount?.nickname} · 酷狗 ${model.kugouAccount?.userId}"
+                },
+            ) { open("kugou_settings") }
+            val cloudSources = listOf("netease", "qq", "kugou", "all") + enabledWorkshopSources.map { "workshop:${it.manifest.id}" }
             val cloudSourceLabels = listOf(
                 tr("netease", "网易云音乐"),
                 tr("qq_music", "QQ音乐"),
+                tr("kugou_concept", "酷狗概念版"),
                 tr("cloud_source_all", "全部显示"),
             ) + enabledWorkshopSources.map { it.manifest.localizedName(lang) }
             GlassDropdownPreference(
@@ -1034,10 +1043,10 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
             ) { index ->
                 model.updateSettings { it.copy(cloudSource = cloudSources[index]) }
             }
-            val searchSources = listOf("netease", "qq")
+            val searchSources = listOf("netease", "qq", "kugou")
             GlassDropdownPreference(
                 tr("cloud_search_source", "云端搜索内容"),
-                listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
+                listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐"), tr("kugou_concept", "酷狗概念版")),
                 searchSources.indexOf(value.cloudSearchSource).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
             ) { index ->
@@ -1048,6 +1057,7 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
                 tr("home_content_local", "本地"),
                 tr("netease", "网易云音乐"),
                 tr("qq_music", "QQ音乐"),
+                tr("kugou_concept", "酷狗概念版"),
             ) + enabledWorkshopSources.map { it.manifest.localizedName(lang) }
             GlassDropdownPreference(
                 tr("home_content", "首页内容"),

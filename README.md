@@ -166,6 +166,20 @@ Aura-Player/
 
 欢迎提交 Issue 与 Pull Request。参与前请阅读 [中文贡献指南](CONTRIBUTING_zh.md)、[English contributing guide](CONTRIBUTING.md) 或 [日本語コントリビュートガイド](CONTRIBUTING_ja.md)。
 
+## 酷狗概念版（第三个云端源）
+
+酷狗概念版（`com.kugou.android.lite`）与网易云音乐、QQ音乐并列，是同一套云端源里的第三个来源：
+
+- 登录：App 内二维码，用酷狗概念版扫码确认；Token 经 Android Keystore 加密，与网易云/QQ 一样支持多账号保存、切换、删除，退出即清除。
+- 浏览与搜索：出现在「设置 → 云端 → 通用」的云端内容显示、云端搜索来源与首页内容，以及云端页、搜索、歌单/专辑/歌手详情和歌词。
+- 播放：登录态经 tracker 网关取链；VIP 有效时按所选档位（含无损 / Hi-Res）请求，失效时由服务端降级为免费音质；播放与下载按源附带 Referer。
+- 每日领取概念版 VIP：冷启动与回到前台时按「账号 + 北京时间日期」幂等执行签到与 VIP 领取；遇到验证码或风控立即停止自动流程，并在账号页提示手动处理。
+
+实现与协议细节见 [KUGOU_CONCEPT.md](KUGOU_CONCEPT.md)。
+
+> **声明**：该功能仅供个人使用与学习研究，不保证会员权益的持续性或可用性。酷狗接口、签名与风控策略可能随时变化，使用者需自行评估风险并遵守酷狗平台的服务条款；由此产生的一切后果由使用者承担。
+
+
 ## 许可证与致谢
 
 本项目按 GNU AGPL-3.0-or-later 分发，移植模块与第三方依赖保留各自的许可。应用内可在「设置 → 关于 → 开源代码声明」查看第三方归属。[项目许可证](LICENSE) · [仓库 NOTICE](NOTICE.md) · [应用内声明](app/src/main/assets/NOTICE)

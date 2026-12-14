@@ -17,7 +17,7 @@ internal fun playbackAudioCacheKey(
     quality: String,
     scope: String = "",
 ): String? = when (provider) {
-    "netease", "qqmusic" ->
+    "netease", "qqmusic", "kugou" ->
         if (scope.isNotBlank()) "aura://$provider/$trackId?quality=$quality&scope=$scope"
         else "aura://$provider/$trackId?quality=$quality"
     else -> null

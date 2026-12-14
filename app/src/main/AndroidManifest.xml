@@ -55,6 +55,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity android:name=".ui.KugouLoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Aura.OfficialLogin" />
         <activity android:name=".ui.OfficialLoginActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"

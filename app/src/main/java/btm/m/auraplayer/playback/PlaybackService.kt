@@ -128,6 +128,31 @@ class PlaybackService : MediaSessionService() {
                     PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
                 }
                 spec.withUri(Uri.parse(resolvedUrl))
+            } else if (spec.uri.scheme == "aura" && spec.uri.host == "kugou") {
+                val hash = spec.uri.lastPathSegment ?: throw java.io.IOException("INVALID_SONG")
+                val albumAudioId = spec.uri.getQueryParameter("album_audio_id")?.toLongOrNull() ?: 0L
+                val prefs = PlaybackPreferences(this)
+                val requestedLevel = spec.uri.getQueryParameter("quality") ?: prefs.defaultQualityFor("kugou").level
+                val manualOverride = spec.uri.getQueryParameter("manual") == "1"
+                val requestedQuality = StreamQuality.entries.firstOrNull { it.level == requestedLevel } ?: StreamQuality.STANDARD
+                val metered = !manualOverride && btm.m.auraplayer.data.NetworkTrafficPolicy.isMetered(this)
+                val level = prefs.effectiveQuality(requestedQuality, metered).level
+                val resolvedUrl = app.kugouClient.resolveBlocking(hash, level, albumAudioId)
+                val cacheKey = playbackAudioCacheKey("kugou", hash, level, app.kugouAudioCacheScope())
+                val resolvedInfo = PlaybackStreams.kugouRecords[hash]
+                if (cacheKey != null && resolvedInfo != null) {
+                    if (resolvedInfo.isTrial) {
+                        PlaybackAudioCache.markTrialKey(cacheKey)
+                        PlaybackAudioCache.removeStreamInfo(this, cacheKey)
+                    } else {
+                        PlaybackAudioCache.clearTrialKey(cacheKey)
+                        PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
+                    }
+                }
+                spec.buildUpon()
+                    .setUri(Uri.parse(resolvedUrl))
+                    .setHttpRequestHeaders(mapOf("Referer" to "https://www.kugou.com/"))
+                    .build()
             } else if (spec.uri.scheme == "aura" && spec.uri.host == "workshop") {
                 val pluginId = spec.uri.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
                     ?: throw java.io.IOException("INVALID_WORKSHOP_STREAM")
@@ -153,21 +178,27 @@ class PlaybackService : MediaSessionService() {
             if (uri.scheme == "aura") {
                 val host = uri.host.orEmpty()
                 val trackId = uri.lastPathSegment
-                if (trackId != null && (host == "netease" || host == "qqmusic")) {
+                if (trackId != null && (host == "netease" || host == "qqmusic" || host == "kugou")) {
                     val prefs = PlaybackPreferences(this)
-                    val requestedLevel = uri.getQueryParameter("quality") ?: prefs.defaultQualityFor(host == "qqmusic").level
+                    val requestedLevel = uri.getQueryParameter("quality") ?: prefs.defaultQualityFor(host).level
                     val manualOverride = uri.getQueryParameter("manual") == "1"
                     val requestedQuality = StreamQuality.entries.firstOrNull { it.level == requestedLevel } ?: StreamQuality.STANDARD
                     val metered = !manualOverride && btm.m.auraplayer.data.NetworkTrafficPolicy.isMetered(this)
                     val targetQuality = prefs.effectiveQuality(requestedQuality, metered)
-                    val scope = if (host == "netease") app.neteaseAudioCacheScope() else app.qqAudioCacheScope()
+                    val scope = when (host) {
+                        "netease" -> app.neteaseAudioCacheScope()
+                        "qqmusic" -> app.qqAudioCacheScope()
+                        else -> app.kugouAudioCacheScope()
+                    }
                     val effectiveLevel = if (metered && targetQuality != requestedQuality) {
                         val cached = if (host == "netease") {
                             trackId.toLongOrNull()?.let { songId ->
                                 PlaybackAudioCache.findCachedQuality(this, songId, requestedQuality, targetQuality)
                             }
-                        } else {
+                        } else if (host == "qqmusic") {
                             PlaybackAudioCache.findCachedQqQuality(this, trackId, requestedQuality, targetQuality)
+                        } else {
+                            null
                         }
                         (cached ?: targetQuality).level
                     } else {
@@ -182,12 +213,18 @@ class PlaybackService : MediaSessionService() {
                             ?: StreamInfo(level = effectiveLevel, codec = "", bitrate = 0, sampleRate = 0)
                         if (host == "netease") {
                             trackId.toLongOrNull()?.let { songId -> PlaybackStreams.records[songId] = restored }
-                        } else {
+                        } else if (host == "qqmusic") {
                             PlaybackStreams.qqRecords[trackId] = restored
+                        } else if (host == "kugou") {
+                            PlaybackStreams.kugouRecords[trackId] = restored
                         }
                     }
+                    val rebuiltUri = uri.buildUpon().clearQuery().appendQueryParameter("quality", effectiveLevel)
+                    if (host == "kugou") {
+                        uri.getQueryParameter("album_audio_id")?.let { rebuiltUri.appendQueryParameter("album_audio_id", it) }
+                    }
                     val effectiveUri = if (effectiveLevel != uri.getQueryParameter("quality") || manualOverride) {
-                        uri.buildUpon().clearQuery().appendQueryParameter("quality", effectiveLevel).build()
+                        rebuiltUri.build()
                     } else {
                         uri
                     }
@@ -890,14 +927,14 @@ class PlaybackService : MediaSessionService() {
                             LocalAudioArtwork.parse(uri.toString())?.albumArtUri
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let(Uri::parse)
-                        } else {
+                        } else if (host == "qqmusic") {
                             uri
                         }
                         if (fallbackUri != null) {
                             runCatching { fallback.loadBitmap(fallbackUri).get() }
                                 .onSuccess(future::set)
                                 .onFailure(future::setException)
-                        } else {
+                        } else if (host == "qqmusic") {
                             future.setException(java.io.IOException("ARTWORK_UNAVAILABLE"))
                         }
                     }

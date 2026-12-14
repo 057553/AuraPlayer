@@ -25,13 +25,15 @@ data class Song(
     val fileName: String = "",
     val vip: Boolean = false,
     val albumRemoteId: String = "",
-) { val key: String get() = if (cloud) (if (provider == "qq") "cloud:qq:$id" else "cloud:$id") else "local:$uri" }
+) { val key: String get() = if (cloud) (if (provider.isEmpty()) "cloud:$id" else "cloud:$provider:$id") else "local:$uri" }
 
 data class MusicCollection(val key: String, val title: String, val subtitle: String, val songs: List<Song>, val artwork: String = "")
 data class LocalPlaylist(val id: String, val name: String, val songKeys: List<String>)
 data class MusicDirectory(val title: String, val collections: List<MusicCollection>, val artists: Boolean = false)
 
-data class CloudPlaylist(val id: Long, val name: String, val count: Int, val artwork: String, val specialType: Int = 0, val creatorId: Long = 0, val provider: String = "")
+data class CloudPlaylist(val id: Long, val name: String, val count: Int, val artwork: String, val specialType: Int = 0, val creatorId: Long = 0, val provider: String = "",
+    val remoteId: String = "",
+)
 data class CloudAccount(val userId: Long, val nickname: String, val avatar: String)
 data class CloudVipInfo(
     val label: String = "",
@@ -104,8 +106,9 @@ enum class SearchCategory(val apiType: Int) { ALL(0), SONG(1), ALBUM(10), ARTIST
 data class MusicSearchRequest(val query: String = "", val cloud: Boolean = false, val category: SearchCategory = SearchCategory.ALL,
                               val source: String = "netease", val revision: Int = 0)
 data class MusicSearchHit(val id: Long, val kind: SearchCategory, val title: String, val subtitle: String,
-                          val artwork: String = "", val song: Song? = null, val artistId: Long = 0, val cloud: Boolean = true) {
-    val key: String get() = "${if (cloud) "cloud" else "local:${song?.volume.orEmpty()}"}:${kind.name}:$id"
+                          val artwork: String = "", val song: Song? = null, val artistId: Long = 0, val cloud: Boolean = true,
+                          val provider: String = "") {
+    val key: String get() = "${if (cloud) "cloud:${song?.provider ?: provider}" else "local:${song?.volume.orEmpty()}"}:${kind.name}:$id"
 }
 
 internal fun searchPreviews(pages: List<CloudPage<MusicSearchHit>>): CloudPage<MusicSearchHit> {

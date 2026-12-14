@@ -42,6 +42,7 @@ class LyricsRepository(
     private val lyricLibraryProvider: () -> LyricLibraryStore? = { null },
     private val preferLyricLibraryProvider: () -> Boolean = { true },
     private val workshopLyricsProvider: (Song) -> String? = { null },
+    private val kugouLyricsProvider: (Song) -> String? = { null },
 ) {
     private val cache = object : LinkedHashMap<String, ResolvedLyrics>(24, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedLyrics>) = size > 24
@@ -142,7 +143,7 @@ class LyricsRepository(
                     answers.trySend(Answer(rank, rows))
                 }
             }
-            val neteaseSong = song.cloud && song.provider != "qq"
+            val neteaseSong = song.cloud && song.provider != "qq" && song.provider != "kugou"
             val pkg = if (neteaseSong) "com.netease.cloudmusic" else "btm.m.auraplayer"
             val query = NcmLyrics.build(song.title, song.artist, song.album, song.duration)
             val order = OnlineLyrics.order(pkg)
@@ -156,6 +157,11 @@ class LyricsRepository(
                 ).forEach { url -> request(0) { Http.get(url, "AuraTtml").body?.let(LyricParse::parse).orEmpty() } }
                 request(0) { TtmlHub.lookup(context, "ncm-lyrics", song.id.toString())?.let(LyricParse::parse).orEmpty() }
                 request(2) { OnlineLyrics.ask(OnlineLyrics.Src.QQ, query)?.let { LyricParse.parse(it.body, it.translation, it.roma) }.orEmpty() }
+            } else if (song.provider == "kugou") {
+                request(0) { kugouLyricsProvider(song)?.let { LyricParse.parse(it, null, null) }.orEmpty() }
+                order.take(3).forEachIndexed { index, source -> request(index + 1) {
+                    OnlineLyrics.ask(source, query)?.let { LyricParse.parse(it.body, it.translation, it.roma) }.orEmpty()
+                } }
             } else {
                 order.take(2).forEachIndexed { index, source -> request(index + 1) {
                     OnlineLyrics.ask(source, query)?.let { LyricParse.parse(it.body, it.translation, it.roma) }.orEmpty()

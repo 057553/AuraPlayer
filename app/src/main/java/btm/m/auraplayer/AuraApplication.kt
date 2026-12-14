@@ -53,6 +53,11 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     lateinit var session: SecureSession; private set
     lateinit var api: NeteaseApi; private set
     lateinit var qq: QqMusicApi; private set
+    lateinit var kugouDevice: btm.m.auraplayer.feature.kugou.KugouDeviceStore; private set
+    lateinit var kugouClient: btm.m.auraplayer.feature.kugou.KugouApi; private set
+    @Volatile var kugouAccountsState: btm.m.auraplayer.feature.kugou.KugouAccountsState =
+        btm.m.auraplayer.feature.kugou.KugouAccountsState(); private set
+    @Volatile var kugouToken: String = ""; private set
     @Volatile var qqEndpoint: String = ""; private set
     @Volatile var qqUin: String = ""; private set
     @Volatile var qqCookie: String = ""; private set
@@ -98,6 +103,15 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         session.saveQq(MultiAccountStateCodec.encode(qqAccountsState))
         qqPrefs.edit().remove("qqUserId").remove("qqNickname").remove("qqAvatar").apply()
         qq = QqMusicApi({ qqEndpoint }, { qqUin }, { qqCookie }, metadataCache = sharedMetadataCache)
+        kugouDevice = btm.m.auraplayer.feature.kugou.KugouDeviceStore(this)
+        kugouAccountsState = btm.m.auraplayer.feature.kugou.KugouSessionCodec.decode(session.readKugou())
+        kugouToken = kugouAccountsState.activeToken
+        kugouClient = btm.m.auraplayer.feature.kugou.KugouApi(
+            token = { kugouToken },
+            account = { kugouAccountsState.activeAccount },
+            device = { kugouDevice.device() },
+            client = CloudHttpClient.api,
+        )
         I18n.initialize(this, settings.value.language)
         cutoutRing = CutoutRingSettings(this)
         desktopWidget = DesktopWidgetSettings(this)
@@ -118,6 +132,14 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
                         WorkshopClient.sourceLyricsBlocking(source, workshop.getSourceCredentials(id), song)
                     }
                 }
+            },
+            kugouLyricsProvider = { song ->
+                if (kugouToken.isBlank()) null
+                else runCatching {
+                    kotlinx.coroutines.runBlocking {
+                        kugouClient.lyrics(song.uri.substringAfter("aura://kugou/", "").substringBefore('?'))
+                    }
+                }.getOrNull()
             },
         )
         floatingLyrics = FloatingLyricsSettings(this)
@@ -256,6 +278,33 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         return qqAccountsState.activeAccount
     }
     fun clearQqSession() = persistQqAccounts(MultiAccountStateCodec.deactivateActive(qqAccountsState))
+
+    // ---- KuGou Concept Edition: same account lifecycle as NetEase and QQ ----
+    fun savedKugouAccounts(): List<btm.m.auraplayer.feature.kugou.KugouAccount> = kugouAccountsState.accounts
+    fun activeStoredKugouAccount(): btm.m.auraplayer.feature.kugou.KugouAccount? = kugouAccountsState.activeAccount
+    fun saveKugouAccount(account: btm.m.auraplayer.feature.kugou.KugouAccount) =
+        persistKugou(btm.m.auraplayer.feature.kugou.KugouSessionCodec.upsertAndActivate(kugouAccountsState, account))
+    fun updateKugouAccount(account: btm.m.auraplayer.feature.kugou.KugouAccount) =
+        persistKugou(btm.m.auraplayer.feature.kugou.KugouSessionCodec.upsertAndActivate(kugouAccountsState, account))
+    fun switchKugouAccount(userId: Long): btm.m.auraplayer.feature.kugou.KugouAccount? {
+        persistKugou(btm.m.auraplayer.feature.kugou.KugouSessionCodec.switchActive(kugouAccountsState, userId))
+        return kugouAccountsState.activeAccount
+    }
+    fun removeKugouAccount(userId: Long): btm.m.auraplayer.feature.kugou.KugouAccount? {
+        persistKugou(btm.m.auraplayer.feature.kugou.KugouSessionCodec.removeAccount(kugouAccountsState, userId))
+        return kugouAccountsState.activeAccount
+    }
+    fun clearKugouSession() = persistKugou(btm.m.auraplayer.feature.kugou.KugouSessionCodec.deactivateActive(kugouAccountsState))
+    fun kugouAudioCacheScope(): String {
+        activeStoredKugouAccount()?.userId?.takeIf { it > 0L }?.let { return "k$it" }
+        return "guest"
+    }
+    private fun persistKugou(next: btm.m.auraplayer.feature.kugou.KugouAccountsState) {
+        kugouAccountsState = next
+        kugouToken = next.activeToken
+        val encoded = btm.m.auraplayer.feature.kugou.KugouSessionCodec.encode(next)
+        if (encoded.isEmpty()) session.clearKugou() else session.saveKugou(encoded)
+    }
     fun saveEndpoint(value: String) {
         val normalized = NeteaseApi.normalizeEndpoint(value)
         if (endpoint != normalized) clearCookie()

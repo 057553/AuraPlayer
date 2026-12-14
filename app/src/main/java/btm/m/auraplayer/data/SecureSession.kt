@@ -38,5 +38,8 @@ class SecureSession(context: Context, private val alias: String = "aura.netease.
         val encrypted = cipher.doFinal(cookie.toByteArray(Charsets.UTF_8))
         prefs.edit().putString(name, "${Base64.encodeToString(cipher.iv, Base64.NO_WRAP)}:${Base64.encodeToString(encrypted, Base64.NO_WRAP)}").apply()
     }
+    fun readKugou(): String = readKey("kugouSession")
+    fun saveKugou(session: String) = saveKey("kugouSession", session)
+    fun clearKugou() { prefs.edit().remove("kugouSession").apply() }
     fun clear() { prefs.edit().remove("cookie").apply() }
 }

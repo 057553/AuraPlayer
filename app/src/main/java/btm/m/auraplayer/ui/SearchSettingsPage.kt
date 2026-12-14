@@ -147,10 +147,10 @@ internal fun SearchSettingsPage(model: AuraViewModel, padding: PaddingValues) {
                     visible = !cloudDisabled && SearchContentScope.CLOUD in activeScopes,
                     label = "search-cloud-provider",
                 ) {
-                    val providers = listOf("netease", "qq")
+                    val providers = listOf("netease", "qq", "kugou")
                     GlassDropdownPreference(
                         title = tr("cloud_search_source", "云端搜索内容"),
-                        items = listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
+                        items = listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐"), tr("kugou_concept", "酷狗概念版")),
                         selectedIndex = providers.indexOf(settings.cloudSearchSource).coerceAtLeast(0),
                         backdrop = backdrop,
                     ) { index ->

@@ -7,11 +7,12 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val homeContentSources = listOf("local", "netease", PROVIDER_QQ)
+internal val homeContentSources = listOf("local", "netease", PROVIDER_QQ, "kugou")
 
 internal fun normalizeHomeContent(value: String?) = when {
     value == "cloud" || value == "netease" -> "netease"
     value == PROVIDER_QQ -> PROVIDER_QQ
+    value == "kugou" -> "kugou"
     value != null && value.startsWith("workshop:") && value.length > "workshop:".length -> value
     else -> "local"
 }
@@ -93,7 +94,7 @@ data class SearchSettingsConfig(
 ) {
 
     internal fun categories(scope: SearchContentScope, cloudSource: String): List<SearchCategory> {
-        val netease = scope == SearchContentScope.CLOUD && cloudSource != PROVIDER_QQ
+        val netease = scope == SearchContentScope.CLOUD && cloudSource == "netease"
         return SearchCategory.entries.filter { category ->
             when (category) {
                 SearchCategory.LYRICS -> searchLyrics
@@ -640,7 +641,7 @@ class AuraSettings(context: Context) {
             hdrControlPeakGain = prefs.getFloat("hdrControlPeakGain", DEFAULT_HDR_PEAK_GAIN)
                 .takeIf { it in HDR_PEAK_GAIN_RANGE } ?: DEFAULT_HDR_PEAK_GAIN,
             cloudSource = prefs.getString("cloudSource", "all")!!.takeIf {
-                it in setOf("netease", "qq", "all") || (it.startsWith("workshop:") && it.length > "workshop:".length)
+                it in setOf("netease", "qq", "kugou", "all") || (it.startsWith("workshop:") && it.length > "workshop:".length)
             } ?: "all",
             cloudSearchSource = normalizeCloudSearchSource(prefs.getString("cloudSearchSource", null), prefs.getString("cloudSource", "all")),
             cloudDisabled = prefs.getBoolean("cloudDisabled", false),
@@ -1029,7 +1030,8 @@ class AuraSettings(context: Context) {
         fun normalizeCloudSearchSource(raw: String?, previousDisplaySource: String? = null): String = when (raw) {
             "qq" -> "qq"
             "netease" -> "netease"
-            null -> if (previousDisplaySource == "qq") "qq" else "netease"
+            "kugou" -> "kugou"
+            null -> when (previousDisplaySource) { "qq" -> "qq"; "kugou" -> "kugou"; else -> "netease" }
             else -> "netease"
         }
 

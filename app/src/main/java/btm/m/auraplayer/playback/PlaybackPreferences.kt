@@ -32,8 +32,17 @@ class PlaybackPreferences(context: Context) {
         get() = StreamQuality.entries.firstOrNull { it.level == prefs.getString("qq_quality", StreamQuality.STANDARD.level) }
             ?: StreamQuality.STANDARD
         set(value) { prefs.edit().putString("qq_quality", value.level).apply() }
+    var kugouQuality: StreamQuality
+        get() = StreamQuality.entries.firstOrNull { it.level == prefs.getString("kugou_quality", StreamQuality.STANDARD.level) }
+            ?: StreamQuality.STANDARD
+        set(value) { prefs.edit().putString("kugou_quality", value.level).apply() }
 
     fun defaultQualityFor(isQq: Boolean): StreamQuality = if (isQq) qqQuality else neteaseQuality
+    fun defaultQualityFor(provider: String): StreamQuality = when (provider) {
+        "qq" -> qqQuality
+        "kugou" -> kugouQuality
+        else -> neteaseQuality
+    }
     /** Maximum stream quality allowed on metered (cellular) networks; null means follow [quality]. */
     var cellularQuality: StreamQuality?
         get() {
@@ -98,14 +107,18 @@ data class DownloadSource(val url: String, val codec: String, val quality: Strea
 object PlaybackStreams {
     val records = java.util.concurrent.ConcurrentHashMap<Long, StreamInfo>()
     val qqRecords = java.util.concurrent.ConcurrentHashMap<String, StreamInfo>()
+    val kugouRecords = java.util.concurrent.ConcurrentHashMap<String, StreamInfo>()
+    val kugouQualities = java.util.concurrent.ConcurrentHashMap<String, List<CloudQuality>>()
 
-    fun forSong(song: btm.m.auraplayer.data.Song): StreamInfo? =
+    fun forSong(song: btm.m.auraplayer.data.Song): StreamInfo? {
         if (song.provider == btm.m.auraplayer.data.PROVIDER_QQ) {
             val mid = song.uri.substringAfter("aura://qqmusic/", "").substringBefore('?').trim('/')
-            if (mid.isNotEmpty()) qqRecords[mid] else null
-        } else if (song.cloud) {
-            records[song.id]
-        } else {
-            null
+            return if (mid.isNotEmpty()) qqRecords[mid] else null
         }
+        if (song.provider == btm.m.auraplayer.feature.kugou.PROVIDER_KUGOU) {
+            val hash = song.uri.substringAfter("aura://kugou/", "").substringBefore('?').trim('/')
+            return if (hash.isNotEmpty()) kugouRecords[hash] else null
+        }
+        return if (song.cloud) records[song.id] else null
+    }
 }

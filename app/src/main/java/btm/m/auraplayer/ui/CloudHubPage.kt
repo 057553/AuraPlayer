@@ -73,6 +73,8 @@ internal fun CloudHubPage(
     openQqCharts: () -> Unit,
     openLyricBookmarks: () -> Unit,
     openWorkshopSource: (String) -> Unit,
+    loginKugou: () -> Unit,
+    openKugouSettings: () -> Unit,
 ) {
     val user = model.account
     val settings = model.settings.value
@@ -98,8 +100,9 @@ internal fun CloudHubPage(
         )
         return
     }
-    val showNetease = source != "qq"
-    val showQq = source != "netease"
+    val showNetease = source == "netease" || source == "all" || source.startsWith("workshop:")
+    val showQq = source == "qq" || source == "all" || source.startsWith("workshop:")
+    val showKugou = source == "kugou" || source == "all" || source.startsWith("workshop:")
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -110,7 +113,7 @@ internal fun CloudHubPage(
             model.refreshLibrary()
             model.refreshCloud()
             if (showNetease) model.refreshCloudHubExtras(force = true)
-            snapshotFlow { model.cloudPlaylistsLoading || model.subscribedAlbumsLoading || model.qqLoading }.first { !it }
+            snapshotFlow { model.cloudPlaylistsLoading || model.subscribedAlbumsLoading || model.qqLoading || model.kugouLoading }.first { !it }
             val elapsed = System.currentTimeMillis() - start
             if (elapsed < 350L) delay(350L - elapsed)
         } finally {
@@ -118,6 +121,9 @@ internal fun CloudHubPage(
         }
     }
 
+    LaunchedEffect(showKugou, model.kugouAccount?.userId) {
+        if (showKugou && model.kugouPlaylists.isEmpty() && model.kugouRecommended.isEmpty() && !model.kugouLoading) model.refreshKugou()
+    }
     LaunchedEffect(showQq, model.app.qqEndpoint) {
         if (showQq && model.qqPlaylists.isEmpty() && model.qqRecommended.isEmpty()) model.refreshQq()
     }
@@ -342,9 +348,136 @@ internal fun CloudHubPage(
                 }
             }
             if (showQq) qqSection(model, settings.cloudShowVipLevel, pageMargin, loginQq, openQqPurchased, openQqCharts)
+            if (showKugou) kugouSection(model, settings.cloudShowVipLevel, pageMargin, loginKugou, openKugouSettings)
         }
     }
 
+}
+
+/** KuGou Concept Edition section of the Cloud tab: account, today's picks, library card, playlists and charts. */
+private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(
+    model: AuraViewModel,
+    showVipLevel: Boolean,
+    pageMargin: androidx.compose.ui.unit.Dp,
+    loginKugou: () -> Unit,
+    openKugouSettings: () -> Unit,
+) {
+    val account = model.kugouAccount
+    val hasUser = account != null && account.hasToken
+    val liked = model.kugouPlaylists.firstOrNull { it.specialType == 5 }
+    item("kugou_account") {
+        CloudAccountHeaderCard(
+            avatar = account?.avatar.orEmpty(),
+            name = account?.nickname ?: tr("kugou_concept", "酷狗概念版"),
+            idLabel = account?.let { "酷狗 ${it.userId}" }.orEmpty(),
+            vipInfo = model.kugouVipInfo,
+            showVipLevel = showVipLevel,
+            modifier = Modifier.padding(horizontal = pageMargin),
+            onClick = if (hasUser) openKugouSettings else loginKugou,
+        )
+    }
+    item("kugou_quick_cards") {
+        val cards = listOf(
+            CloudQuickCardData(
+                key = "kugou_daily_reward",
+                title = tr("kugou_daily_reward", "每日 VIP"),
+                count = null,
+                artwork = "",
+                fallbackIcon = MiuixIcons.Symbol.Music1.toImageVector(),
+                playable = false,
+                onClick = { if (!hasUser) loginKugou() else model.refreshKugouDaily(manual = true) },
+            ),
+            CloudQuickCardData(
+                key = "kugou_daily_songs",
+                title = tr("daily_recommend", "每日推荐"),
+                count = model.kugouDailySongs.size.takeIf { it > 0 },
+                artwork = model.kugouDailySongs.firstOrNull()?.artwork.orEmpty(),
+                fallbackIcon = MiuixIcons.Symbol.Notes.toImageVector(),
+                playable = true,
+                onClick = {
+                    when {
+                        !hasUser -> loginKugou()
+                        model.kugouDailySongs.isEmpty() -> model.refreshKugou()
+                        else -> model.play(model.kugouDailySongs, 0)
+                    }
+                },
+                onPlay = {
+                    if (model.kugouDailySongs.isNotEmpty()) model.play(model.kugouDailySongs, 0) else model.refreshKugou()
+                },
+            ),
+            CloudQuickCardData(
+                key = "kugou_playlists",
+                title = tr("my_playlists", "我的歌单"),
+                count = model.kugouPlaylists.size.takeIf { it > 0 },
+                artwork = model.kugouPlaylists.firstOrNull()?.artwork.orEmpty(),
+                fallbackIcon = MiuixIcons.Symbol.Album1.toImageVector(),
+                playable = false,
+                onClick = { if (!hasUser) loginKugou() else openKugouSettings() },
+            ),
+        )
+        CloudQuickAccessRow(cards, PaddingValues(horizontal = pageMargin))
+    }
+    item("kugou_library_card") {
+        CloudLibraryTabsCard(
+            loggedIn = hasUser,
+            loginPrompt = tr("kugou_login_required", "请先登录酷狗概念版"),
+            onLogin = loginKugou,
+            createdPlaylists = model.kugouPlaylists.filter { it.id != liked?.id },
+            collectedPlaylists = emptyList(),
+            savedAlbums = emptyList(),
+            playlistsLoading = model.kugouLoading,
+            playlistsFailed = model.kugouFailed,
+            playlistsHasMore = false,
+            onLoadMorePlaylists = model::refreshKugou,
+            albumsLoading = false,
+            albumsFailed = false,
+            albumsHasMore = false,
+            onLoadMoreAlbums = {},
+            onOpenPlaylist = model::openCloudPlaylist,
+            onOpenAlbum = model::openCatalogAlbum,
+            modifier = Modifier.padding(horizontal = pageMargin),
+            emptyPlaylistMessage = if (model.kugouFailed) model.kugouMessage else tr("no_kugou_playlists", "暂无酷狗概念版歌单"),
+        )
+    }
+    if (model.kugouRecommended.isNotEmpty()) item("kugou_recommended") {
+        Box(Modifier.padding(horizontal = pageMargin)) {
+            Group(tr("recommended_playlists", "推荐歌单")) {
+                model.kugouRecommended.take(12).forEach { playlist ->
+                    ArrowPreference(
+                        title = playlist.name,
+                        summary = if (playlist.count > 0) "${playlist.count} ${tr("song_count", "首歌曲")}" else null,
+                        onClick = { model.openCloudPlaylist(playlist) },
+                        startAction = {
+                            Artwork(
+                                playlist.artwork,
+                                Modifier.padding(end = 12.dp).size(48.dp),
+                                cornerRadius = ListArtworkCornerRadius,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (model.kugouRanks.isNotEmpty()) item("kugou_ranks") {
+        Box(Modifier.padding(horizontal = pageMargin)) {
+            Group(tr("charts", "排行榜")) {
+                model.kugouRanks.take(8).forEach { rank ->
+                    ArrowPreference(
+                        title = rank.name,
+                        onClick = { model.openCloudPlaylist(rank) },
+                        startAction = {
+                            Artwork(
+                                rank.artwork,
+                                Modifier.padding(end = 12.dp).size(48.dp),
+                                cornerRadius = ListArtworkCornerRadius,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 private data class CloudQuickCardData(
