@@ -163,10 +163,19 @@ class KugouApi(
             val errorCode = json.optInt("error_code", 0)
             if (status == 0 || errorCode != 0) {
                 val code = if (errorCode != 0) errorCode else status
-                val message = json.optString(
+                val raw = json.optString(
                     "error",
-                    json.optString("msg", json.optString("error_msg", "KUGOU_API_$code")),
-                )
+                    json.optString("msg", json.optString("error_msg", "")),
+                ).trim()
+                // KuGou often answers with an empty message, so name the code where we can; the daily
+                // flow keys its "use an app token" hint off 51002 staying visible in the text.
+                val message = raw.ifBlank {
+                    when (code) {
+                        51002 -> "KUGOU_API_51002（令牌被奖励接口拒绝）"
+                        20018 -> "KUGOU_API_20018（请求被拒，换个号码或稍后再试）"
+                        else -> "KUGOU_API_$code"
+                    }
+                }
                 throw CloudApiException(if (isSessionExpired(code, message)) 301 else code, message)
             }
             KugouReply(json, risk)
@@ -405,7 +414,7 @@ class KugouApi(
         val userId = profile.optLong("userid", 0L).takeIf { it > 0L }
             ?: data.optLong("userid", 0L).takeIf { it > 0L }
             ?: fallbackUserId
-        val nickname = KugouJson.str(profile, "nickname", "username", "user_name", "nick_name")
+        val nickname = KugouJson.name(profile, "nickname", "username", "user_name", "nick_name")
         val avatar = KugouJson.cover(KugouJson.str(profile, "pic", "user_pic", "avatar", "img"))
         val vipType = KugouJson.long(profile, "vip_type", "viptype", "vipType").toInt()
         val vipToken = KugouJson.str(profile, "vip_token", "viptoken", "vipToken")

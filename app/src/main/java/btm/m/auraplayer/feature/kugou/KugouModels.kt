@@ -21,6 +21,31 @@ fun Song.kugouAlbumAudioId(): Long =
 
 internal object KugouJson {
 
+    /**
+     * Nickname-shaped text: KuGou sometimes hands back the name as a hex dump of its UTF-16 units
+     * (`"006b0067006f..."`, occasionally with a NUL or U+FFFD shoved in front of each group), and
+     * sometimes as `\uXXXX` escapes. Normalise both, then strip control characters.
+     */
+    fun name(item: JSONObject, vararg keys: String): String {
+        val raw = str(item, *keys)
+        if (raw.isEmpty()) return ""
+        val stripped = buildString(raw.length) {
+            raw.forEach { char -> if (char.code >= 0x20 && char != '\uFFFD') append(char) }
+        }
+        val text = unescape(stripped).trim()
+        if (text.length >= 8 && text.length % 4 == 0 && text.all { it in "0123456789abcdefABCDEF" }) {
+            val decoded = buildString(text.length / 4) {
+                var i = 0
+                while (i < text.length) {
+                    append(text.substring(i, i + 4).toInt(16).toChar())
+                    i += 4
+                }
+            }
+            if (decoded.all { it.code in 0x20..0xFFFF }) return decoded.trim()
+        }
+        return text
+    }
+
     fun str(item: JSONObject, vararg keys: String): String {
         for (key in keys) {
             val value = item.opt(key)
