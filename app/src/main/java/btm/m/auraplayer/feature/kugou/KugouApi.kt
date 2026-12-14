@@ -430,8 +430,8 @@ class KugouApi(
             }
         }, pollCookies)
         cookie = cookieCookieString(cookie, pollCookies)
-        val body = String(bytes, Charsets.UTF_8)
-        val parts = Regex("ptuiCB\\((.+)\\)").find(body)?.groupValues?.getOrNull(1)
+        val pollText = String(bytes, Charsets.UTF_8)
+        val parts = Regex("ptuiCB\\((.+)\\)").find(pollText)?.groupValues?.getOrNull(1)
             ?.let { inner -> Regex("'([^']*)'").findAll(inner).map { it.groupValues[1] }.toList() }
             ?: throw CloudApiException(0, "QQ_POLL_UNREADABLE")
         when (parts.getOrNull(0)) {
@@ -479,7 +479,7 @@ class KugouApi(
             KugouCrypto.LOGIN_T2_IV,
         )
         val t1 = KugouCrypto.aesCbcEncryptHex("|$now", KugouCrypto.LOGIN_T1_KEY, KugouCrypto.LOGIN_T1_IV)
-        val body = JSONObject()
+        val loginBody = JSONObject()
             .put("dev", identity.dev)
             .put("force_login", 1)
             .put("partnerid", 1)
@@ -500,7 +500,7 @@ class KugouApi(
         val reply = request(
             path = "/v6/login_by_openplat",
             method = "POST",
-            body = body,
+            body = loginBody,
             headers = mapOf("x-router" to "login.user.kugou.com"),
             includeIdentity = false,
         )
