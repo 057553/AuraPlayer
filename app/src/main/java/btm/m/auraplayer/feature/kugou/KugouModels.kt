@@ -26,9 +26,32 @@ internal object KugouJson {
             val value = item.opt(key)
             if (value == null || value == JSONObject.NULL) continue
             val text = value.toString().trim()
-            if (text.isNotEmpty() && text != "null" && text != "0") return text
+            if (text.isNotEmpty() && text != "null" && text != "0") return unescape(text)
         }
         return ""
+    }
+
+    /**
+     * Some profile fields arrive already escaped (`\u006b\u0067\u006f…`), so the nickname renders as
+     * literal backslash sequences. Decode one pass, leaving real backslashes alone.
+     */
+    fun unescape(text: String): String {
+        if (!text.contains("\\u") && !text.contains("\\U")) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == '\\' && i + 5 < text.length && (text[i + 1] == 'u' || text[i + 1] == 'U')) {
+                val code = text.substring(i + 2, i + 6).toIntOrNull(16)
+                if (code != null) {
+                    out.append(code.toChar())
+                    i += 6
+                    continue
+                }
+            }
+            out.append(text[i])
+            i++
+        }
+        return out.toString()
     }
 
     fun long(item: JSONObject, vararg keys: String): Long {

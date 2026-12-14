@@ -124,6 +124,8 @@ class KugouApi(
         appid: Int = KugouSignature.LITE_APPID,
         clientver: String = KugouSignature.LITE_CLIENTVER,
         form: Boolean = false,
+        headers: Map<String, String> = emptyMap(),
+        userAgent: String? = null,
     ): KugouReply = withContext(Dispatchers.IO) {
         val identity = device()
         val merged = baseParams()
@@ -137,11 +139,12 @@ class KugouApi(
         }.build()
         val builder = Request.Builder()
             .url(url)
-            .header("User-Agent", UA)
+            .header("User-Agent", userAgent ?: UA)
             .header("dfid", identity.dfid)
             .header("mid", identity.mid)
             .header("clienttime", merged["clienttime"].orEmpty())
         account()?.cookie?.takeIf { it.isNotBlank() }?.let { builder.header("Cookie", it) }
+        headers.forEach { (name, value) -> builder.header(name, value) }
         xRouter?.let { builder.header("x-router", it) }
         if (method == "GET") {
             builder.get()
@@ -245,6 +248,102 @@ class KugouApi(
                 else -> KugouQrState.Waiting
             }
         }
+    }
+
+    // ---------------------------------------------------------------- app login (SMS)
+
+    /**
+     * Step 1 of the app-owned login: ask KuGou to text a code to [mobile].
+     *
+     * This is the client's own endpoint (`/v7/send_mobile_code`), not a web form, so the session it
+     * leads to is the same one the Concept Edition app holds — which is what the reward endpoints
+     * (`youth/...`) actually accept. A token minted by the website is rejected by them with 51002.
+     */
+    suspend fun sendLoginCode(mobile: String): Unit = withContext(Dispatchers.IO) {
+        request(
+            path = "/v7/send_mobile_code",
+            baseUrl = "http://login.user.kugou.com",
+            method = "POST",
+            body = JSONObject().put("businessid", 5).put("mobile", mobile).put("plat", 3),
+        )
+        Unit
+    }
+
+    /**
+     * Step 2: exchange the SMS code for an app token.
+     *
+     * The envelope is the client's: `params` is the AES blob holding `{mobile, code}`, `pk` is that
+     * blob's key raw-RSA'd, `t1`/`t2` are the device attestation, and `key` is the endpoint's
+     * params signature. The answer carries the token either in clear or inside `secu_params`,
+     * encrypted under the same one-time key.
+     */
+    suspend fun loginByCode(mobile: String, code: String): KugouAccount = withContext(Dispatchers.IO) {
+        val identity = device()
+        val now = System.currentTimeMillis()
+        val tempKey = buildString(16) {
+            val random = java.security.SecureRandom()
+            repeat(16) { append("0123456789abcdef"[random.nextInt(16)]) }
+        }
+        val key = KugouCrypto.md5Hex(tempKey).take(32)
+        val iv = key.takeLast(16)
+        val paramsHex = KugouCrypto.aesCbcEncryptHex(
+            JSONObject().put("mobile", mobile).put("code", code).toString(),
+            key,
+            iv,
+        )
+        val t1 = KugouCrypto.aesCbcEncryptHex("|$now", KugouCrypto.LOGIN_T1_KEY, KugouCrypto.LOGIN_T1_IV)
+        val t2 = KugouCrypto.aesCbcEncryptHex(
+            listOf(identity.guid, "0f607264fc6318a92b9e13c65db7cd3c", identity.mac, identity.dev, now).joinToString("|"),
+            KugouCrypto.LOGIN_T2_KEY,
+            KugouCrypto.LOGIN_T2_IV,
+        )
+        val pk = KugouCrypto.rsaRawEncryptHex(
+            KugouCrypto.LITE_RSA_PUBLIC_KEY,
+            JSONObject().put("clienttime_ms", now).put("key", tempKey).toString(),
+        ).uppercase()
+        val masked = if (mobile.length >= 11) mobile.take(2) + "*****" + mobile.substring(10, 11) else mobile
+        val body = JSONObject()
+            .put("plat", 1)
+            .put("support_multi", 1)
+            .put("t1", t1)
+            .put("t2", t2)
+            .put("clienttime_ms", now)
+            .put("mobile", masked)
+            .put("key", KugouSignature.paramsKey(now.toString(), KugouSignature.LITE_APPID, KugouSignature.LITE_CLIENTVER))
+            .put("pk", pk)
+            .put("params", paramsHex)
+            .put("dfid", identity.dfid)
+            .put("dev", identity.dev)
+            .put("gitversion", "5f0b7c4")
+        val reply = request(
+            path = "/v7/login_by_verifycode",
+            baseUrl = "https://loginserviceretry.kugou.com",
+            method = "POST",
+            body = body,
+            headers = mapOf("support-calm" to "1"),
+            userAgent = "Android16-1070-11440-130-0-LOGIN-wifi",
+        )
+        val data = reply.json.optJSONObject("data") ?: throw CloudApiException(0, "LOGIN_NO_DATA")
+        var token = data.optString("token").orEmpty()
+        var userId = data.optLong("userid", 0L)
+        var vipType = data.optInt("vip_type", 0)
+        var vipToken = data.optString("vip_token").orEmpty()
+        data.optString("secu_params").takeIf { it.isNotBlank() }?.let { secured ->
+            KugouCrypto.aesCbcDecryptHexToObject(secured, key, iv)?.let { decoded ->
+                if (token.isBlank()) token = decoded.optString("token").orEmpty()
+                if (userId <= 0L) userId = decoded.optLong("userid", 0L)
+                if (vipType <= 0) vipType = decoded.optInt("vip_type", 0)
+                if (vipToken.isBlank()) vipToken = decoded.optString("vip_token").orEmpty()
+            }
+        }
+        if (token.isBlank() || userId <= 0L) throw CloudApiException(0, "LOGIN_INCOMPLETE")
+        KugouAccount(
+            userId = userId,
+            nickname = "酷狗 $userId",
+            token = token,
+            vipType = vipType,
+            vipToken = vipToken,
+        )
     }
 
     // ---------------------------------------------------------------- account
@@ -778,7 +877,7 @@ class KugouApi(
             method = "POST",
             params = mapOf("source_id" to "90139", "receive_day" to day),
             appid = KugouSignature.LITE_APPID,
-            clientver = KugouSignature.YOUTH_CLIENTVER,
+            clientver = KugouSignature.LITE_CLIENTVER,
             form = true,
         )
         rewardResult(reply.json, reply.risk)
@@ -790,7 +889,7 @@ class KugouApi(
             method = "POST",
             params = mapOf("kugouid" to userId.toString(), "ad_type" to "1"),
             appid = KugouSignature.LITE_APPID,
-            clientver = KugouSignature.YOUTH_CLIENTVER,
+            clientver = KugouSignature.LITE_CLIENTVER,
         )
         rewardResult(reply.json, reply.risk)
     }.getOrElse { it.toDailyResult() }

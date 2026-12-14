@@ -872,6 +872,7 @@ fun CloudSettingsPage(
     var activeSourceSheet by remember { mutableStateOf<btm.m.auraplayer.data.InstalledWorkshopPlugin?>(null) }
     val kugouLogins = rememberKugouLoginLaunchers(model)
     val kugouPaste = rememberKugouPasteLoginState()
+    val kugouSms = rememberKugouSmsLoginState()
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (selectedTab) {
@@ -892,6 +893,7 @@ fun CloudSettingsPage(
                     }
                 },
                 onPasteCookie = kugouPaste::open,
+                onSmsLogin = kugouSms::open,
             )
             else -> {
                 val plugin = enabledWorkshopSources.getOrNull(selectedTab - 4)
@@ -1025,6 +1027,7 @@ fun CloudSettingsPage(
         }
     }
     KugouPasteLoginSheet(model, kugouPaste)
+    KugouSmsLoginSheet(model, kugouSms)
 }
 
 private fun LazyListScope.cloudGeneralItems(model: AuraViewModel, open: (String) -> Unit) {

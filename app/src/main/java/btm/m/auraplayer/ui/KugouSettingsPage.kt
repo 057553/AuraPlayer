@@ -16,16 +16,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
+import btm.m.auraplayer.data.CloudApiException
 import btm.m.auraplayer.data.CloudVipInfo
 import btm.m.auraplayer.feature.kugou.KugouCookieLogin
 import btm.m.auraplayer.feature.kugou.KugouDailyPolicy
@@ -33,8 +37,12 @@ import btm.m.auraplayer.feature.kugou.KugouDailyRecord
 import btm.m.auraplayer.feature.kugou.KugouDailyStatus
 import btm.m.auraplayer.feature.kugou.KugouQrState
 import btm.m.auraplayer.playback.StreamQuality
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
 
 /** The two official login entries KuGou offers: the website (default) and the QR fallback. */
 class KugouLoginLaunchers(val web: () -> Unit, val qr: () -> Unit)
@@ -161,15 +169,18 @@ fun KugouSettingsPage(
     val context = LocalContext.current
     val logins = rememberKugouLoginLaunchers(model)
     val paste = rememberKugouPasteLoginState()
+    val sms = rememberKugouSmsLoginState()
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         kugouCloudItems(
             model = model,
             logins = logins,
             onOpenBrowser = { openKugouSite(context) },
             onPasteCookie = paste::open,
+            onSmsLogin = sms::open,
         )
     }
     KugouPasteLoginSheet(model, paste)
+    KugouSmsLoginSheet(model, sms)
     LaunchedEffect(model.kugouAccount?.userId) {
         if (model.kugouAccount != null && model.kugouDaily == null) model.refreshKugouDaily(manual = false)
     }
@@ -180,13 +191,21 @@ fun LazyListScope.kugouCloudItems(
     logins: KugouLoginLaunchers,
     onOpenBrowser: () -> Unit,
     onPasteCookie: () -> Unit,
+    onSmsLogin: () -> Unit,
 ) {
     item(key = "kugou_account") {
         val account = model.kugouAccount
         SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
             if (account == null) {
                 Preference(
-                    title = tr("kugou_login", "酷狗音乐概念版登录"),
+                    title = tr("kugou_sms_login", "手机号验证码登录（推荐）"),
+                    summary = tr(
+                        "kugou_sms_row",
+                        "拿酷狗 App 自己的令牌，每日 VIP 领取只认这个；网页/粘贴的令牌会被拒 51002",
+                    ),
+                ) { onSmsLogin() }
+                Preference(
+                    title = tr("kugou_login", "在 App 内打开官网登录"),
                     summary = tr(
                         "kugou_login_summary",
                         "在下面打开的酷狗官网页面用手机号验证码登录，不需要扫码，也不用装酷狗 App",
@@ -223,8 +242,12 @@ fun LazyListScope.kugouCloudItems(
                     if (next != null) model.switchKugouAccount(next.userId)
                 }
                 Preference(
-                    title = tr("kugou_relogin", "重新登录"),
-                    summary = tr("kugou_relogin_summary", "在酷狗官网重新登录并刷新令牌"),
+                    title = tr("kugou_sms_login", "手机号验证码登录（推荐）"),
+                    summary = tr("kugou_sms_row_switch", "换成 App 令牌后每日 VIP 领取才可用"),
+                ) { onSmsLogin() }
+                Preference(
+                    title = tr("kugou_relogin", "重新登录（官网页面）"),
+                    summary = tr("kugou_relogin_summary", "在酷狗官网页面重新登录并刷新令牌"),
                 ) { logins.web() }
                 Preference(title = tr("logout", "退出登录")) { model.logoutKugou() }
                 Preference(title = tr("kugou_login_qr_alt", "改用扫码登录"), summary = null) { logins.qr() }
@@ -335,4 +358,130 @@ private fun KugouDailyRecord.summary(): String {
     }
     val base = "${tr("kugou_sign", "签到")}：${status(sign)} · VIP：${status(vip)}"
     return if (message.isBlank()) base else "$base\n$message"
+}
+
+/**
+ * The app-token login: KuGou's own SMS endpoint.
+ *
+ * The reward endpoints (`youth/...`) only honour a token minted by the client login; a token copied
+ * out of the website is rejected with `51002`. This sheet therefore asks for 手机号 + 短信验证码 and
+ * logs in exactly the way the Concept Edition app does — no password is stored, no app installed.
+ */
+class KugouSmsLoginState {
+    internal val visible: MutableState<Boolean> = mutableStateOf(false)
+    internal val mobile: MutableState<String> = mutableStateOf("")
+    internal val code: MutableState<String> = mutableStateOf("")
+    internal val busy: MutableState<Boolean> = mutableStateOf(false)
+    internal val message: MutableState<String> = mutableStateOf("")
+    fun open() {
+        visible.value = true
+    }
+}
+
+@Composable
+fun rememberKugouSmsLoginState(): KugouSmsLoginState = remember { KugouSmsLoginState() }
+
+@Composable
+fun KugouSmsLoginSheet(model: AuraViewModel, state: KugouSmsLoginState) {
+    val scope = rememberCoroutineScope()
+    fun report(error: Throwable) {
+        state.message.value = when (error) {
+            is CloudApiException -> error.message.orEmpty().ifBlank { "登录失败（${error.status}）" }
+            else -> error.message.orEmpty().ifBlank { "登录失败" }
+        }
+    }
+    AuraInputSheet(
+        show = state.visible.value,
+        title = tr("kugou_sms_login", "手机号验证码登录"),
+        summary = tr(
+            "kugou_sms_login_summary",
+            "走酷狗 App 自己的短信登录，拿到的是 App 令牌；每日 VIP 领取只认这个令牌，网页令牌会被拒",
+        ),
+        onDismissRequest = { if (!state.busy.value) state.visible.value = false },
+        onConfirm = {
+            val mobile = state.mobile.value.trim()
+            val code = state.code.value.trim()
+            if (mobile.length < 6 || code.length < 4) {
+                state.message.value = tr("kugou_sms_incomplete", "请填写手机号与验证码")
+            } else {
+                scope.launch {
+                    state.busy.value = true
+                    state.message.value = ""
+                    runCatching { model.app.kugouClient.loginByCode(mobile, code) }
+                        .onSuccess { account ->
+                            state.visible.value = false
+                            state.mobile.value = ""
+                            state.code.value = ""
+                            model.completeKugouLogin(
+                                KugouQrState.Authorized(
+                                    token = account.token,
+                                    userId = account.userId,
+                                    nickname = account.nickname,
+                                    avatar = account.avatar,
+                                ),
+                            )
+                        }
+                        .onFailure(::report)
+                    state.busy.value = false
+                }
+            }
+        },
+        confirmEnabled = !state.busy.value,
+        confirmLabel = tr("login", "登录"),
+        dismissEnabled = !state.busy.value,
+    ) {
+        MochiFormField(
+            state.mobile.value,
+            { state.mobile.value = it.filter(Char::isDigit).take(11) },
+            modifier = Modifier.fillMaxWidth(),
+            label = tr("phone", "手机号"),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        )
+        MochiButton(
+            onClick = {
+                val mobile = state.mobile.value.trim()
+                if (mobile.length < 6) {
+                    state.message.value = tr("kugou_sms_need_mobile", "先填写手机号")
+                } else {
+                    scope.launch {
+                        state.busy.value = true
+                        state.message.value = ""
+                        runCatching { model.app.kugouClient.sendLoginCode(mobile) }
+                            .onSuccess { state.message.value = tr("kugou_sms_sent", "验证码已发送，请查收短信") }
+                            .onFailure(::report)
+                        state.busy.value = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !state.busy.value && state.mobile.value.length >= 6,
+            style = MochiButtonStyle.Tonal,
+        ) {
+            MochiText(tr("send_captcha", "获取验证码"))
+        }
+        MochiFormField(
+            state.code.value,
+            { state.code.value = it.filter(Char::isDigit).take(8) },
+            modifier = Modifier.fillMaxWidth(),
+            label = tr("captcha", "验证码"),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        if (state.message.value.isNotBlank()) {
+            Text(
+                text = state.message.value,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = tr(
+                "kugou_sms_notice",
+                "验证码只用于这一次换取令牌，App 不保存密码；接口是酷狗官方 login.user.kugou.com",
+            ),
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
